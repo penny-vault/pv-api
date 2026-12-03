@@ -25,6 +25,10 @@ import (
 	"github.com/penny-vault/pv-api/strategy"
 )
 
+// upgradeErrorKey is the JSON key carrying the machine-readable error code in
+// non-problem upgrade error responses.
+const upgradeErrorKey = "error"
+
 // Upgrade implements POST /portfolios/{slug}/upgrade.
 //
 // Flow:
@@ -72,14 +76,14 @@ func (h *Handler) loadUpgradeTargets(c fiber.Ctx) (Portfolio, strategy.Strategy,
 		return Portfolio{}, strategy.Strategy{}, false, writeProblem(c, fiber.StatusInternalServerError, "Internal Server Error", err.Error())
 	}
 	if p.Status == StatusRunning {
-		return Portfolio{}, strategy.Strategy{}, false, writeJSON(c, fiber.StatusConflict, fiber.Map{"error": "run_in_progress"})
+		return Portfolio{}, strategy.Strategy{}, false, writeJSON(c, fiber.StatusConflict, fiber.Map{upgradeErrorKey: "run_in_progress"})
 	}
 	s, err := h.strategies.Get(c.Context(), p.StrategyCode)
 	if err != nil {
-		return Portfolio{}, strategy.Strategy{}, false, writeJSON(c, fiber.StatusUnprocessableEntity, fiber.Map{"error": "strategy_not_installable"})
+		return Portfolio{}, strategy.Strategy{}, false, writeJSON(c, fiber.StatusUnprocessableEntity, fiber.Map{upgradeErrorKey: "strategy_not_installable"})
 	}
 	if s.InstalledVer == nil || s.InstallError != nil {
-		return Portfolio{}, strategy.Strategy{}, false, writeJSON(c, fiber.StatusUnprocessableEntity, fiber.Map{"error": "strategy_not_installable"})
+		return Portfolio{}, strategy.Strategy{}, false, writeJSON(c, fiber.StatusUnprocessableEntity, fiber.Map{upgradeErrorKey: "strategy_not_installable"})
 	}
 	return p, s, true, nil
 }
@@ -157,9 +161,9 @@ func writeIncompatibleParametersResponse(c fiber.Ctx, p Portfolio, s strategy.St
 		retyped = []ParameterRetype{}
 	}
 	return writeJSON(c, fiber.StatusConflict, fiber.Map{
-		"error":        "parameters_incompatible",
-		"from_version": deref(p.StrategyVer),
-		"to_version":   *s.InstalledVer,
+		upgradeErrorKey: "parameters_incompatible",
+		"from_version":  deref(p.StrategyVer),
+		"to_version":    *s.InstalledVer,
 		"incompatibilities": fiber.Map{
 			"removed":               removed,
 			"added_without_default": addedNoDefault,

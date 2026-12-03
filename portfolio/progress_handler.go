@@ -159,10 +159,16 @@ type terminalSSEData struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// Terminal SSE event names emitted when a run finishes.
+const (
+	sseEventDone  = "done"
+	sseEventError = "error"
+)
+
 func writeSSETerminal(w *bufio.Writer, status, errMsg string) {
-	evtName := "done"
+	evtName := sseEventDone
 	if status == "failed" {
-		evtName = "error"
+		evtName = sseEventError
 	}
 	data, _ := json.Marshal(terminalSSEData{Status: status, Error: errMsg})
 	_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", evtName, data)

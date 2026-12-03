@@ -56,8 +56,8 @@ type trailingRowSpec struct {
 // the snapshot did not span the window).
 func (r *Reader) TrailingReturns(ctx context.Context) ([]openapi.TrailingReturnRow, error) {
 	specs := []trailingRowSpec{
-		{"Portfolio", openapi.ReturnRowKindPortfolio, "TWRR", "CAGR"},
-		{"Benchmark", openapi.ReturnRowKindBenchmark, "BenchmarkTWRR", "BenchmarkCAGR"},
+		{"Portfolio", openapi.ReturnRowKindPortfolio, metricTWRR, metricCAGR},
+		{"Benchmark", openapi.ReturnRowKindBenchmark, metricBenchmarkTWRR, "BenchmarkCAGR"},
 		{"Portfolio (after tax)", openapi.ReturnRowKindPortfolioTax, "AfterTaxTWRR", "AfterTaxCAGR"},
 		{"Benchmark (after tax)", openapi.ReturnRowKindBenchmarkTax, "BenchmarkAfterTaxTWRR", "BenchmarkAfterTaxCAGR"},
 	}
@@ -79,12 +79,12 @@ func (r *Reader) trailingRow(ctx context.Context, s trailingRowSpec) (openapi.Tr
 		metric string
 		window string
 	}{
-		{&row.Ytd, s.cumulative, "ytd"},
-		{&row.OneYear, s.cumulative, "1yr"},
+		{&row.Ytd, s.cumulative, windowYTD},
+		{&row.OneYear, s.cumulative, windowOneYear},
 		{&row.ThreeYear, s.annualized, "3yr"},
 		{&row.FiveYear, s.annualized, "5yr"},
 		{&row.TenYear, s.annualized, "10yr"},
-		{&row.SinceInception, s.annualized, "since_inception"},
+		{&row.SinceInception, s.annualized, windowSinceInception},
 	}
 	for _, c := range cells {
 		v, err := r.readWindowedMetric(ctx, c.metric, c.window)

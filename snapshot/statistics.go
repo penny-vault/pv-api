@@ -28,21 +28,21 @@ var statisticMeta = []struct {
 	Label  string
 	Format openapi.MetricFormat
 }{
-	{"cagr", "CAGR", "CAGR", openapi.Percent},
-	{"sharpe_ratio", "Sharpe", "Sharpe Ratio", openapi.Number},
-	{"sortino_ratio", "Sortino", "Sortino Ratio", openapi.Number},
+	{"cagr", metricCAGR, "CAGR", openapi.Percent},
+	{"sharpe_ratio", metricSharpe, "Sharpe Ratio", openapi.Number},
+	{"sortino_ratio", metricSortino, "Sortino Ratio", openapi.Number},
 	{"calmar_ratio", "Calmar", "Calmar Ratio", openapi.Number},
 	{"information_ratio", "InformationRatio", "Information Ratio", openapi.Number},
-	{"beta", "Beta", "Beta", openapi.Number},
-	{"alpha", "Alpha", "Alpha", openapi.Percent},
-	{"std_dev", "StdDev", "Standard Deviation", openapi.Percent},
-	{"ulcer_index", "UlcerIndex", "Ulcer Index", openapi.Number},
-	{"max_drawdown", "MaxDrawdown", "Max Drawdown", openapi.Percent},
+	{"beta", metricBeta, "Beta", openapi.Number},
+	{"alpha", metricAlpha, "Alpha", openapi.Percent},
+	{"std_dev", metricStdDev, "Standard Deviation", openapi.Percent},
+	{"ulcer_index", metricUlcerIndex, "Ulcer Index", openapi.Number},
+	{"max_drawdown", metricMaxDrawdown, "Max Drawdown", openapi.Percent},
 	{"upside_capture", "UpsideCaptureRatio", "Upside Capture", openapi.Percent},
 	{"downside_capture", "DownsideCaptureRatio", "Downside Capture", openapi.Percent},
 	{"win_rate", "WinRate", "Win Rate", openapi.Percent},
 	{"profit_factor", "ProfitFactor", "Profit Factor", openapi.Number},
-	{"tax_cost_ratio", "TaxCostRatio", "Tax Cost Ratio", openapi.Percent},
+	{"tax_cost_ratio", metricTaxCostRatio, "Tax Cost Ratio", openapi.Percent},
 }
 
 // Statistics returns the risk/style statistic rows for the UI panel.

@@ -30,113 +30,113 @@ type metricEntry struct {
 
 var metricMeta = []metricEntry{
 	// summary
-	{"TWRR", "summary"},
-	{"MWRR", "summary"},
-	{"Sharpe", "summary"},
-	{"Sortino", "summary"},
-	{"Calmar", "summary"},
-	{"KellerRatio", "summary"},
-	{"MaxDrawdown", "summary"},
-	{"StdDev", "summary"},
-	{"BenchmarkTWRR", "summary"},
-	{"BenchmarkMWRR", "summary"},
-	{"BenchmarkSharpe", "summary"},
-	{"BenchmarkSortino", "summary"},
-	{"BenchmarkCalmar", "summary"},
-	{"BenchmarkMaxDrawdown", "summary"},
-	{"BenchmarkStdDev", "summary"},
+	{metricTWRR, categorySummary},
+	{"MWRR", categorySummary},
+	{metricSharpe, categorySummary},
+	{metricSortino, categorySummary},
+	{"Calmar", categorySummary},
+	{"KellerRatio", categorySummary},
+	{metricMaxDrawdown, categorySummary},
+	{metricStdDev, categorySummary},
+	{metricBenchmarkTWRR, categorySummary},
+	{"BenchmarkMWRR", categorySummary},
+	{"BenchmarkSharpe", categorySummary},
+	{"BenchmarkSortino", categorySummary},
+	{"BenchmarkCalmar", categorySummary},
+	{"BenchmarkMaxDrawdown", categorySummary},
+	{"BenchmarkStdDev", categorySummary},
 	// risk
-	{"Beta", "risk"},
-	{"Alpha", "risk"},
-	{"TrackingError", "risk"},
-	{"DownsideDeviation", "risk"},
-	{"InformationRatio", "risk"},
-	{"Treynor", "risk"},
-	{"UlcerIndex", "risk"},
-	{"ExcessKurtosis", "risk"},
-	{"Skewness", "risk"},
-	{"RSquared", "risk"},
-	{"ValueAtRisk", "risk"},
-	{"UpsideCaptureRatio", "risk"},
-	{"DownsideCaptureRatio", "risk"},
-	{"BenchmarkDownsideDeviation", "risk"},
-	{"BenchmarkUlcerIndex", "risk"},
-	{"BenchmarkExcessKurtosis", "risk"},
-	{"BenchmarkSkewness", "risk"},
-	{"BenchmarkValueAtRisk", "risk"},
+	{metricBeta, categoryRisk},
+	{metricAlpha, categoryRisk},
+	{"TrackingError", categoryRisk},
+	{"DownsideDeviation", categoryRisk},
+	{"InformationRatio", categoryRisk},
+	{"Treynor", categoryRisk},
+	{metricUlcerIndex, categoryRisk},
+	{"ExcessKurtosis", categoryRisk},
+	{"Skewness", categoryRisk},
+	{"RSquared", categoryRisk},
+	{"ValueAtRisk", categoryRisk},
+	{"UpsideCaptureRatio", categoryRisk},
+	{"DownsideCaptureRatio", categoryRisk},
+	{"BenchmarkDownsideDeviation", categoryRisk},
+	{"BenchmarkUlcerIndex", categoryRisk},
+	{"BenchmarkExcessKurtosis", categoryRisk},
+	{"BenchmarkSkewness", categoryRisk},
+	{"BenchmarkValueAtRisk", categoryRisk},
 	// trade
-	{"WinRate", "trade"},
-	{"AverageWin", "trade"},
-	{"AverageLoss", "trade"},
-	{"ProfitFactor", "trade"},
-	{"AverageHoldingPeriod", "trade"},
-	{"Turnover", "trade"},
-	{"NPositivePeriods", "trade"},
-	{"TradeGainLossRatio", "trade"},
-	{"AverageMFE", "trade"},
-	{"AverageMAE", "trade"},
-	{"MedianMFE", "trade"},
-	{"MedianMAE", "trade"},
-	{"EdgeRatio", "trade"},
-	{"TradeCaptureRatio", "trade"},
-	{"LongWinRate", "trade"},
-	{"ShortWinRate", "trade"},
-	{"LongProfitFactor", "trade"},
-	{"ShortProfitFactor", "trade"},
+	{"WinRate", categoryTrade},
+	{"AverageWin", categoryTrade},
+	{"AverageLoss", categoryTrade},
+	{"ProfitFactor", categoryTrade},
+	{"AverageHoldingPeriod", categoryTrade},
+	{"Turnover", categoryTrade},
+	{"NPositivePeriods", categoryTrade},
+	{"TradeGainLossRatio", categoryTrade},
+	{"AverageMFE", categoryTrade},
+	{"AverageMAE", categoryTrade},
+	{"MedianMFE", categoryTrade},
+	{"MedianMAE", categoryTrade},
+	{"EdgeRatio", categoryTrade},
+	{"TradeCaptureRatio", categoryTrade},
+	{"LongWinRate", categoryTrade},
+	{"ShortWinRate", categoryTrade},
+	{"LongProfitFactor", categoryTrade},
+	{"ShortProfitFactor", categoryTrade},
 	// withdrawal
-	{"SafeWithdrawalRate", "withdrawal"},
-	{"PerpetualWithdrawalRate", "withdrawal"},
-	{"DynamicWithdrawalRate", "withdrawal"},
+	{"SafeWithdrawalRate", categoryWithdrawal},
+	{"PerpetualWithdrawalRate", categoryWithdrawal},
+	{"DynamicWithdrawalRate", categoryWithdrawal},
 	// tax
-	{"LTCG", "tax"},
-	{"STCG", "tax"},
-	{"UnrealizedLTCG", "tax"},
-	{"UnrealizedSTCG", "tax"},
-	{"QualifiedDividends", "tax"},
-	{"NonQualifiedIncome", "tax"},
-	{"TaxCostRatio", "tax"},
-	{"TaxDrag", "tax"},
-	{"AfterTaxTWRR", "tax"},
-	{"AfterTaxCAGR", "tax"},
-	{"BenchmarkAfterTaxTWRR", "tax"},
-	{"BenchmarkAfterTaxCAGR", "tax"},
+	{"LTCG", categoryTax},
+	{"STCG", categoryTax},
+	{"UnrealizedLTCG", categoryTax},
+	{"UnrealizedSTCG", categoryTax},
+	{"QualifiedDividends", categoryTax},
+	{"NonQualifiedIncome", categoryTax},
+	{metricTaxCostRatio, categoryTax},
+	{"TaxDrag", categoryTax},
+	{"AfterTaxTWRR", categoryTax},
+	{"AfterTaxCAGR", categoryTax},
+	{"BenchmarkAfterTaxTWRR", categoryTax},
+	{"BenchmarkAfterTaxCAGR", categoryTax},
 	// advanced
-	{"CAGR", "advanced"},
-	{"BenchmarkCAGR", "advanced"},
-	{"ActiveReturn", "advanced"},
-	{"SmartSharpe", "advanced"},
-	{"SmartSortino", "advanced"},
-	{"ProbabilisticSharpe", "advanced"},
-	{"KRatio", "advanced"},
-	{"KellyCriterion", "advanced"},
-	{"OmegaRatio", "advanced"},
-	{"GainToPainRatio", "advanced"},
-	{"CVaR", "advanced"},
-	{"TailRatio", "advanced"},
-	{"RecoveryFactor", "advanced"},
-	{"Exposure", "advanced"},
-	{"ConsecutiveWins", "advanced"},
-	{"ConsecutiveLosses", "advanced"},
-	{"AvgDrawdown", "advanced"},
-	{"AvgDrawdownDays", "advanced"},
-	{"GainLossRatio", "advanced"},
-	{"AvgUlcerIndex", "advanced"},
-	{"P90UlcerIndex", "advanced"},
-	{"MedianUlcerIndex", "advanced"},
-	{"BenchmarkAvgUlcerIndex", "advanced"},
-	{"BenchmarkP90UlcerIndex", "advanced"},
-	{"BenchmarkMedianUlcerIndex", "advanced"},
+	{metricCAGR, categoryAdvanced},
+	{"BenchmarkCAGR", categoryAdvanced},
+	{"ActiveReturn", categoryAdvanced},
+	{"SmartSharpe", categoryAdvanced},
+	{"SmartSortino", categoryAdvanced},
+	{"ProbabilisticSharpe", categoryAdvanced},
+	{"KRatio", categoryAdvanced},
+	{"KellyCriterion", categoryAdvanced},
+	{"OmegaRatio", categoryAdvanced},
+	{"GainToPainRatio", categoryAdvanced},
+	{"CVaR", categoryAdvanced},
+	{"TailRatio", categoryAdvanced},
+	{"RecoveryFactor", categoryAdvanced},
+	{"Exposure", categoryAdvanced},
+	{"ConsecutiveWins", categoryAdvanced},
+	{"ConsecutiveLosses", categoryAdvanced},
+	{"AvgDrawdown", categoryAdvanced},
+	{"AvgDrawdownDays", categoryAdvanced},
+	{"GainLossRatio", categoryAdvanced},
+	{"AvgUlcerIndex", categoryAdvanced},
+	{"P90UlcerIndex", categoryAdvanced},
+	{"MedianUlcerIndex", categoryAdvanced},
+	{"BenchmarkAvgUlcerIndex", categoryAdvanced},
+	{"BenchmarkP90UlcerIndex", categoryAdvanced},
+	{"BenchmarkMedianUlcerIndex", categoryAdvanced},
 }
 
 var validWindows = map[string]bool{
-	"since_inception": true,
-	"10yr":            true,
-	"5yr":             true,
-	"3yr":             true,
-	"1yr":             true,
-	"ytd":             true,
-	"mtd":             true,
-	"wtd":             true,
+	windowSinceInception: true,
+	"10yr":               true,
+	"5yr":                true,
+	"3yr":                true,
+	windowOneYear:        true,
+	windowYTD:            true,
+	"mtd":                true,
+	"wtd":                true,
 }
 
 // Metrics returns all requested metrics grouped by pvbt category.
@@ -147,7 +147,7 @@ var validWindows = map[string]bool{
 func (r *Reader) Metrics(ctx context.Context, windows, metrics []string) (*openapi.PortfolioMetrics, error) {
 	resolvedWindows := filterWindows(windows)
 	if len(resolvedWindows) == 0 {
-		resolvedWindows = []string{"since_inception"}
+		resolvedWindows = []string{windowSinceInception}
 	}
 	resolvedMeta := filterMetrics(metrics)
 
@@ -277,37 +277,37 @@ func buildPortfolioMetrics(windows []string, entries []metricEntry, dbRows map[s
 
 func setMetricValue(out *openapi.PortfolioMetrics, category, name string, vals []*float64) {
 	switch category {
-	case "summary":
+	case categorySummary:
 		if out.Summary == nil {
 			g := make(openapi.MetricGroup)
 			out.Summary = &g
 		}
 		(*out.Summary)[name] = vals
-	case "risk":
+	case categoryRisk:
 		if out.Risk == nil {
 			g := make(openapi.MetricGroup)
 			out.Risk = &g
 		}
 		(*out.Risk)[name] = vals
-	case "trade":
+	case categoryTrade:
 		if out.Trade == nil {
 			g := make(openapi.MetricGroup)
 			out.Trade = &g
 		}
 		(*out.Trade)[name] = vals
-	case "withdrawal":
+	case categoryWithdrawal:
 		if out.Withdrawal == nil {
 			g := make(openapi.MetricGroup)
 			out.Withdrawal = &g
 		}
 		(*out.Withdrawal)[name] = vals
-	case "tax":
+	case categoryTax:
 		if out.Tax == nil {
 			g := make(openapi.MetricGroup)
 			out.Tax = &g
 		}
 		(*out.Tax)[name] = vals
-	case "advanced":
+	case categoryAdvanced:
 		if out.Advanced == nil {
 			g := make(openapi.MetricGroup)
 			out.Advanced = &g
