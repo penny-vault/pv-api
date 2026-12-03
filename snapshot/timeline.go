@@ -259,7 +259,12 @@ func dailyPNL(timeline []timelineDay) []map[tickerKey]float64 {
 //
 // t0 is the first day with V > 0; days before it carry E_S = V.
 func contributionCurve(timeline []timelineDay, selected map[tickerKey]struct{}) []perfPoint {
-	pnl := dailyPNL(timeline)
+	return compoundContribution(timeline, dailyPNL(timeline), selected)
+}
+
+// compoundContribution is contributionCurve with the daily P&L supplied by
+// the caller, so callers building many curves compute it once.
+func compoundContribution(timeline []timelineDay, pnl []map[tickerKey]float64, selected map[tickerKey]struct{}) []perfPoint {
 	out := make([]perfPoint, len(timeline))
 	started := false
 	var equity float64

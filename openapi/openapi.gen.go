@@ -103,6 +103,33 @@ func (e PortfolioPerformanceResolution) Valid() bool {
 	}
 }
 
+// Defines values for PortfolioSecurityPeriodPeriod.
+const (
+	PortfolioSecurityPeriodPeriodInception PortfolioSecurityPeriodPeriod = "inception"
+	PortfolioSecurityPeriodPeriodN1y       PortfolioSecurityPeriodPeriod = "1y"
+	PortfolioSecurityPeriodPeriodN3y       PortfolioSecurityPeriodPeriod = "3y"
+	PortfolioSecurityPeriodPeriodN5y       PortfolioSecurityPeriodPeriod = "5y"
+	PortfolioSecurityPeriodPeriodYtd       PortfolioSecurityPeriodPeriod = "ytd"
+)
+
+// Valid indicates whether the value is a known member of the PortfolioSecurityPeriodPeriod enum.
+func (e PortfolioSecurityPeriodPeriod) Valid() bool {
+	switch e {
+	case PortfolioSecurityPeriodPeriodInception:
+		return true
+	case PortfolioSecurityPeriodPeriodN1y:
+		return true
+	case PortfolioSecurityPeriodPeriodN3y:
+		return true
+	case PortfolioSecurityPeriodPeriodN5y:
+		return true
+	case PortfolioSecurityPeriodPeriodYtd:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PortfolioStatus.
 const (
 	PortfolioStatusFailed  PortfolioStatus = "failed"
@@ -255,34 +282,34 @@ func (e TransactionType) Valid() bool {
 
 // Defines values for GetPortfolioMetricsParamsWindow.
 const (
-	GetPortfolioMetricsParamsWindowMtd            GetPortfolioMetricsParamsWindow = "mtd"
-	GetPortfolioMetricsParamsWindowN10yr          GetPortfolioMetricsParamsWindow = "10yr"
-	GetPortfolioMetricsParamsWindowN1yr           GetPortfolioMetricsParamsWindow = "1yr"
-	GetPortfolioMetricsParamsWindowN3yr           GetPortfolioMetricsParamsWindow = "3yr"
-	GetPortfolioMetricsParamsWindowN5yr           GetPortfolioMetricsParamsWindow = "5yr"
-	GetPortfolioMetricsParamsWindowSinceInception GetPortfolioMetricsParamsWindow = "since_inception"
-	GetPortfolioMetricsParamsWindowWtd            GetPortfolioMetricsParamsWindow = "wtd"
-	GetPortfolioMetricsParamsWindowYtd            GetPortfolioMetricsParamsWindow = "ytd"
+	Mtd            GetPortfolioMetricsParamsWindow = "mtd"
+	N10yr          GetPortfolioMetricsParamsWindow = "10yr"
+	N1yr           GetPortfolioMetricsParamsWindow = "1yr"
+	N3yr           GetPortfolioMetricsParamsWindow = "3yr"
+	N5yr           GetPortfolioMetricsParamsWindow = "5yr"
+	SinceInception GetPortfolioMetricsParamsWindow = "since_inception"
+	Wtd            GetPortfolioMetricsParamsWindow = "wtd"
+	Ytd            GetPortfolioMetricsParamsWindow = "ytd"
 )
 
 // Valid indicates whether the value is a known member of the GetPortfolioMetricsParamsWindow enum.
 func (e GetPortfolioMetricsParamsWindow) Valid() bool {
 	switch e {
-	case GetPortfolioMetricsParamsWindowMtd:
+	case Mtd:
 		return true
-	case GetPortfolioMetricsParamsWindowN10yr:
+	case N10yr:
 		return true
-	case GetPortfolioMetricsParamsWindowN1yr:
+	case N1yr:
 		return true
-	case GetPortfolioMetricsParamsWindowN3yr:
+	case N3yr:
 		return true
-	case GetPortfolioMetricsParamsWindowN5yr:
+	case N5yr:
 		return true
-	case GetPortfolioMetricsParamsWindowSinceInception:
+	case SinceInception:
 		return true
-	case GetPortfolioMetricsParamsWindowWtd:
+	case Wtd:
 		return true
-	case GetPortfolioMetricsParamsWindowYtd:
+	case Ytd:
 		return true
 	default:
 		return false
@@ -1051,17 +1078,23 @@ type PortfolioPerformanceResolution string
 
 // PortfolioSecuritiesResponse defines model for PortfolioSecuritiesResponse.
 type PortfolioSecuritiesResponse struct {
-	AsOf          openapi_types.Date  `json:"asOf"`
-	PortfolioSlug string              `json:"portfolioSlug"`
-	Securities    []PortfolioSecurity `json:"securities"`
+	AsOf openapi_types.Date `json:"asOf"`
+
+	// Periods Periods that apply to this portfolio's history, in the order inception, 5y, 3y, 1y, ytd.
+	Periods       *[]PortfolioSecurityPeriod `json:"periods,omitempty"`
+	PortfolioSlug string                     `json:"portfolioSlug"`
+	Securities    []PortfolioSecurity        `json:"securities"`
 }
 
 // PortfolioSecurity defines model for PortfolioSecurity.
 type PortfolioSecurity struct {
 	// AvgWeightHeld Mean of market value / portfolio equity over the days the security was held (days with positive equity only).
-	AvgWeightHeld float64            `json:"avgWeightHeld"`
-	Figi          *string            `json:"figi,omitempty"`
-	FirstHeld     openapi_types.Date `json:"firstHeld"`
+	AvgWeightHeld float64 `json:"avgWeightHeld"`
+
+	// Contribution This security's compounded contribution to portfolio return over each period, keyed by period id, with one key per entry in `periods`. Matches the same window read from `/performance` filtered to this security. 0 when the security was not held in the period.
+	Contribution map[string]float64 `json:"contribution"`
+	Figi         *string            `json:"figi,omitempty"`
+	FirstHeld    openapi_types.Date `json:"firstHeld"`
 
 	// HoldingDays Days with non-zero market value or quantity.
 	HoldingDays int64 `json:"holdingDays"`
@@ -1071,6 +1104,26 @@ type PortfolioSecurity struct {
 	LastHeld openapi_types.Date `json:"lastHeld"`
 	Ticker   string             `json:"ticker"`
 }
+
+// PortfolioSecurityPeriod defines model for PortfolioSecurityPeriod.
+type PortfolioSecurityPeriod struct {
+	// EndDate End point of the period (the last day of history).
+	EndDate openapi_types.Date `json:"endDate"`
+
+	// Interaction portfolioReturn minus the sum of every security's contribution for this period. Daily contributions compound, so per-security period returns do not add up exactly to the total; this is the remainder, which lets the contributions reconcile to portfolioReturn.
+	Interaction float64                       `json:"interaction"`
+	Label       string                        `json:"label"`
+	Period      PortfolioSecurityPeriodPeriod `json:"period"`
+
+	// PortfolioReturn Compounded return of all securities over the period. Equals the change in portfolio equity when there are no external flows in the period.
+	PortfolioReturn float64 `json:"portfolioReturn"`
+
+	// StartDate Base point of the period: the first day with positive equity for inception; the last day of the prior calendar year for ytd (or the first day with positive equity if the portfolio started this year); the last day on or before the end date minus N years for 1y/3y/5y.
+	StartDate openapi_types.Date `json:"startDate"`
+}
+
+// PortfolioSecurityPeriodPeriod defines model for PortfolioSecurityPeriod.Period.
+type PortfolioSecurityPeriodPeriod string
 
 // PortfolioStatistic defines model for PortfolioStatistic.
 type PortfolioStatistic struct {

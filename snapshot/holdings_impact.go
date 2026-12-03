@@ -34,13 +34,6 @@ const (
 	maxTopN           = 50
 )
 
-// Holdings-impact period identifiers that are always reported regardless of
-// history length.
-const (
-	periodInception = "inception"
-	periodYTD       = "ytd"
-)
-
 // ErrZeroV0 is returned when a holdings-impact period's opening equity is zero,
 // which would otherwise produce a division-by-zero when computing contributions.
 var ErrZeroV0 = errors.New("holdings-impact: opening equity is zero")
@@ -111,11 +104,11 @@ func buildPeriodWindows(timeline []timelineDay) []periodWindow {
 		start     time.Time
 	}
 	specs := []spec{
-		{periodInception, "Since inception", timeline[0].date},
-		{"5y", "Last 5 years", time.Date(last.Year()-5, last.Month(), last.Day(), 0, 0, 0, 0, last.Location())},
-		{"3y", "Last 3 years", time.Date(last.Year()-3, last.Month(), last.Day(), 0, 0, 0, 0, last.Location())},
-		{"1y", "Last 1 year", time.Date(last.Year()-1, last.Month(), last.Day(), 0, 0, 0, 0, last.Location())},
-		{periodYTD, "Year to date", time.Date(last.Year(), 1, 1, 0, 0, 0, 0, last.Location())},
+		{periodInception, labelInception, timeline[0].date},
+		{period5Y, label5Y, yearsBefore(last, 5)},
+		{period3Y, label3Y, yearsBefore(last, 3)},
+		{period1Y, label1Y, yearsBefore(last, 1)},
+		{periodYTD, labelYTD, time.Date(last.Year(), 1, 1, 0, 0, 0, 0, last.Location())},
 	}
 
 	var out []periodWindow

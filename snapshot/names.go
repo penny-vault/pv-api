@@ -47,6 +47,22 @@ const (
 	categoryAdvanced   = "advanced"
 )
 
+// Canonical period identifiers and labels shared by holdings-impact and
+// securities.
+const (
+	periodInception = "inception"
+	period5Y        = "5y"
+	period3Y        = "3y"
+	period1Y        = "1y"
+	periodYTD       = "ytd"
+
+	labelInception = "Since inception"
+	label5Y        = "Last 5 years"
+	label3Y        = "Last 3 years"
+	label1Y        = "Last 1 year"
+	labelYTD       = "Year to date"
+)
+
 // Transaction types recorded in the snapshot's transactions table.
 const (
 	txWithdrawal = "withdrawal"

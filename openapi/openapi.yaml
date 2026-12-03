@@ -823,7 +823,8 @@ paths:
       summary: Every security the portfolio has held
       description: |
         Lists every security that appears in the portfolio's daily positions
-        on any day, plus the `$CASH` bucket. Ordered by holdingDays
+        on any day, plus the `$CASH` bucket, with each security's compounded
+        contribution to portfolio return per period. Ordered by holdingDays
         (descending), then avgWeightHeld (descending), then ticker. The full
         list is returned. Each `id` is the value accepted by the `securities`
         filter on `/performance` and `/drawdowns`. Responds 404 when the
@@ -1852,14 +1853,56 @@ components:
         asOf:
           type: string
           format: date
+        periods:
+          type: array
+          description: Periods that apply to this portfolio's history, in the order inception, 5y, 3y, 1y, ytd.
+          items:
+            $ref: '#/components/schemas/PortfolioSecurityPeriod'
         securities:
           type: array
           items:
             $ref: '#/components/schemas/PortfolioSecurity'
 
+    PortfolioSecurityPeriod:
+      type: object
+      required: [period, label, startDate, endDate, portfolioReturn, interaction]
+      properties:
+        period:
+          type: string
+          enum: [inception, 5y, 3y, 1y, ytd]
+        label:
+          type: string
+        startDate:
+          type: string
+          format: date
+          description: >
+            Base point of the period: the first day with positive equity for
+            inception; the last day of the prior calendar year for ytd (or the
+            first day with positive equity if the portfolio started this year);
+            the last day on or before the end date minus N years for 1y/3y/5y.
+        endDate:
+          type: string
+          format: date
+          description: End point of the period (the last day of history).
+        portfolioReturn:
+          type: number
+          format: double
+          description: >
+            Compounded return of all securities over the period. Equals the
+            change in portfolio equity when there are no external flows in the
+            period.
+        interaction:
+          type: number
+          format: double
+          description: >
+            portfolioReturn minus the sum of every security's contribution for
+            this period. Daily contributions compound, so per-security period
+            returns do not add up exactly to the total; this is the remainder,
+            which lets the contributions reconcile to portfolioReturn.
+
     PortfolioSecurity:
       type: object
-      required: [id, ticker, holdingDays, avgWeightHeld, firstHeld, lastHeld]
+      required: [id, ticker, holdingDays, avgWeightHeld, firstHeld, lastHeld, contribution]
       properties:
         id:
           type: string
@@ -1883,6 +1926,16 @@ components:
         lastHeld:
           type: string
           format: date
+        contribution:
+          type: object
+          description: >
+            This security's compounded contribution to portfolio return over
+            each period, keyed by period id, with one key per entry in
+            `periods`. Matches the same window read from `/performance` filtered
+            to this security. 0 when the security was not held in the period.
+          additionalProperties:
+            type: number
+            format: double
 
     HoldingsImpactItem:
       type: object

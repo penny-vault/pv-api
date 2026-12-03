@@ -138,6 +138,155 @@ var _ = Describe("Reader.Securities", func() {
 	})
 })
 
+// moveDay re-dates every row of one fixture day.
+func moveDay(from, to string) []string {
+	return []string{
+		`UPDATE perf_data SET date='` + to + `' WHERE date='` + from + `'`,
+		`UPDATE positions_daily SET date='` + to + `' WHERE date='` + from + `'`,
+		`UPDATE transactions SET date='` + to + `' WHERE date='` + from + `'`,
+	}
+}
+
+func withRunStart(date string, stmts ...[]string) []string {
+	out := []string{`UPDATE metadata SET value='` + date + `T00:00:00-05:00' WHERE key='run.start'`}
+	for _, group := range stmts {
+		out = append(out, group...)
+	}
+	return out
+}
+
+// spansYearEnd moves the first two fixture days to 2023-12-28 and 2023-12-29
+// so the ytd base point (2023-12-29) differs from inception (2023-12-28).
+var spansYearEnd = withRunStart("2023-12-28", moveDay("2024-01-02", "2023-12-28"), moveDay("2024-01-03", "2023-12-29"))
+
+// startsMid2022 moves the first fixture day to 2022-06-01, giving about 19
+// months of history: long enough for 1y, too short for 3y and 5y.
+var startsMid2022 = withRunStart("2022-06-01", moveDay("2024-01-02", "2022-06-01"))
+
+// valueOn returns the portfolioValue on date from a performance response.
+func valueOn(perf *openapi.PortfolioPerformance, date time.Time) float64 {
+	for _, point := range perf.Points {
+		if point.Date.Equal(date) {
+			return point.PortfolioValue
+		}
+	}
+	Fail("no performance point on " + date.Format("2006-01-02"))
+	return 0
+}
+
+func periodIDs(resp *openapi.PortfolioSecuritiesResponse) []string {
+	ids := make([]string, 0, len(*resp.Periods))
+	for _, period := range *resp.Periods {
+		ids = append(ids, string(period.Period))
+	}
+	return ids
+}
+
+var _ = Describe("Reader.Securities periods and contributions", func() {
+	DescribeTable("matches each period's contribution to the filtered performance series",
+		func(stmts []string) {
+			reader := openFixture(stmts...)
+			resp, err := reader.Securities(context.Background(), "acme")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(*resp.Periods).NotTo(BeEmpty())
+			for _, security := range resp.Securities {
+				perf, err := reader.Performance(context.Background(), "acme", nil, nil, []string{security.Id})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(security.Contribution).To(HaveLen(len(*resp.Periods)))
+				for _, period := range *resp.Periods {
+					expected := valueOn(perf, period.EndDate.Time)/valueOn(perf, period.StartDate.Time) - 1
+					Expect(security.Contribution[string(period.Period)]).To(BeNumerically("~", expected, 1e-6),
+						"security %s period %s", security.Id, period.Period)
+				}
+			}
+		},
+		Entry("standard fixture", []string(nil)),
+		Entry("position sold mid-history", soldMidHistory),
+		Entry("two listings of one ticker", secondVTIListing),
+		Entry("history spanning a year end", spansYearEnd),
+		Entry("history longer than one year", startsMid2022),
+	)
+
+	DescribeTable("reconciles contributions plus interaction to portfolioReturn",
+		func(stmts []string) {
+			reader := openFixture(stmts...)
+			resp, err := reader.Securities(context.Background(), "acme")
+			Expect(err).NotTo(HaveOccurred())
+			for _, period := range *resp.Periods {
+				sum := period.Interaction
+				for _, security := range resp.Securities {
+					sum += security.Contribution[string(period.Period)]
+				}
+				Expect(sum).To(BeNumerically("~", period.PortfolioReturn, 1e-9), "period %s", period.Period)
+			}
+		},
+		Entry("standard fixture", []string(nil)),
+		Entry("two listings of one ticker", secondVTIListing),
+		Entry("history longer than one year", startsMid2022),
+	)
+
+	It("reports the portfolio's equity return when there are no external flows", func() {
+		reader := openFixture()
+		resp, err := reader.Securities(context.Background(), "acme")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(periodIDs(resp)).To(Equal([]string{"inception", "ytd"}))
+		inception := (*resp.Periods)[0]
+		Expect(inception.Label).To(Equal("Since inception"))
+		Expect(inception.StartDate.Format("2006-01-02")).To(Equal("2024-01-02"))
+		Expect(inception.EndDate.Format("2006-01-02")).To(Equal("2024-01-08"))
+		Expect(inception.PortfolioReturn).To(BeNumerically("~", 0.03, 1e-9))
+	})
+
+	It("bases ytd on the prior year end, matching the frontend's annual return", func() {
+		reader := openFixture(spansYearEnd...)
+		resp, err := reader.Securities(context.Background(), "acme")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(periodIDs(resp)).To(Equal([]string{"inception", "ytd"}))
+		inception, ytd := (*resp.Periods)[0], (*resp.Periods)[1]
+		Expect(inception.StartDate.Format("2006-01-02")).To(Equal("2023-12-28"))
+		Expect(ytd.StartDate.Format("2006-01-02")).To(Equal("2023-12-29"))
+
+		vti := findSecurity(resp, vtiFIGI)
+		Expect(vti).NotTo(BeNil())
+		perf, err := reader.Performance(context.Background(), "acme", nil, nil, []string{vtiFIGI})
+		Expect(err).NotTo(HaveOccurred())
+		var priorYearEnd, latest float64
+		for _, point := range perf.Points {
+			if point.Date.Year() == 2023 {
+				priorYearEnd = point.PortfolioValue
+			}
+			latest = point.PortfolioValue
+		}
+		Expect(vti.Contribution["ytd"]).To(BeNumerically("~", latest/priorYearEnd-1, 1e-6))
+		Expect(vti.Contribution["ytd"]).NotTo(BeNumerically("~", vti.Contribution["inception"], 1e-6))
+	})
+
+	It("omits 3y and 5y for a portfolio younger than three years", func() {
+		reader := openFixture(startsMid2022...)
+		resp, err := reader.Securities(context.Background(), "acme")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(periodIDs(resp)).To(Equal([]string{"inception", "1y", "ytd"}))
+		oneYear := (*resp.Periods)[1]
+		Expect(oneYear.Label).To(Equal("Last 1 year"))
+		// Last day on or before 2023-01-08 is the first day, 2022-06-01.
+		Expect(oneYear.StartDate.Format("2006-01-02")).To(Equal("2022-06-01"))
+		for _, security := range resp.Securities {
+			Expect(security.Contribution).To(HaveKey("1y"))
+			Expect(security.Contribution).NotTo(HaveKey("3y"))
+			Expect(security.Contribution).NotTo(HaveKey("5y"))
+		}
+	})
+
+	It("credits a security bought mid-period only with its gains after the buy", func() {
+		reader := openFixture(secondVTIListing...)
+		resp, err := reader.Securities(context.Background(), "acme")
+		Expect(err).NotTo(HaveOccurred())
+		other := findSecurity(resp, otherFIGI)
+		Expect(other).NotTo(BeNil())
+		Expect(other.Contribution["inception"]).To(BeNumerically("~", 200.0/102000, 1e-6))
+	})
+})
+
 // soldMidHistory sells all of VTI on 2024-01-05 and moves the proceeds to
 // $CASH, keeping portfolio equity unchanged.
 var soldMidHistory = []string{
