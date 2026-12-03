@@ -16,6 +16,9 @@
 package strategy
 
 import (
+	"encoding/json"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -131,12 +134,33 @@ type Describe struct {
 	Benchmark   string              `json:"benchmark"`
 }
 
+// UnmarshalJSON parses describe output, converting the "suggestions" object
+// that pvbt writes into Presets sorted by name.
+func (d *Describe) UnmarshalJSON(data []byte) error {
+	type describeFields Describe
+	var parsed struct {
+		describeFields
+		Suggestions map[string]map[string]any `json:"suggestions"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return err
+	}
+	*d = Describe(parsed.describeFields)
+	for _, name := range slices.Sorted(maps.Keys(parsed.Suggestions)) {
+		d.Presets = append(d.Presets, DescribePreset{Name: name, Parameters: parsed.Suggestions[name]})
+	}
+	return nil
+}
+
 // DescribeParameter is one declared parameter in the describe output.
 type DescribeParameter struct {
 	Name        string      `json:"name"`
 	Type        string      `json:"type"`
 	Default     interface{} `json:"default,omitempty"`
 	Description string      `json:"description,omitempty"`
+	Choices     []string    `json:"choices,omitempty"`
+	Min         *float64    `json:"min,omitempty"`
+	Max         *float64    `json:"max,omitempty"`
 }
 
 // DescribePreset is one named parameter set from the describe output.

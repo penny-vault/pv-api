@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Strategy parameters report their allowed `choices` and `min`/`max` limits.
+
+### Changed
+- Buy-and-hold portfolios upgrade automatically when `holdings` becomes a
+  weighted asset list.
+
+### Fixed
+- Boolean strategy parameters set to `false` are no longer run as `true`.
+- Strategies list their presets, which were always missing.
+
 ## [3.2.0] - 2026-12-02
 
 ### Added
