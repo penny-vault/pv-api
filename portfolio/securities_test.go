@@ -105,18 +105,38 @@ var _ = Describe("Security filter endpoints", func() {
 	})
 
 	Describe("securities query parameter", func() {
-		var performanceSecurities, drawdownSecurities []string
+		var (
+			performanceSecurities, drawdownSecurities []string
+			drawdownMeasure                           openapi.DrawdownMeasure
+		)
 
 		BeforeEach(func() {
 			performanceSecurities, drawdownSecurities = nil, nil
+			drawdownMeasure = ""
 			reader.performanceFn = func(_ context.Context, s string, _, _ *time.Time, securities []string) (*openapi.PortfolioPerformance, error) {
 				performanceSecurities = securities
 				return &openapi.PortfolioPerformance{PortfolioSlug: s}, nil
 			}
-			reader.drawdownsFn = func(_ context.Context, securities []string) ([]openapi.Drawdown, error) {
+			reader.drawdownsFn = func(_ context.Context, securities []string, measure openapi.DrawdownMeasure) ([]openapi.Drawdown, error) {
 				drawdownSecurities = securities
+				drawdownMeasure = measure
 				return []openapi.Drawdown{}, nil
 			}
+		})
+
+		It("passes the drawdown measure to the reader, defaulting to return", func() {
+			status, _ := get("/portfolios/" + slug + "/drawdowns?securities=BBG1")
+			Expect(status).To(Equal(fiber.StatusOK))
+			Expect(drawdownMeasure).To(Equal(openapi.DrawdownMeasureReturn))
+
+			status, _ = get("/portfolios/" + slug + "/drawdowns?securities=BBG1&measure=contribution")
+			Expect(status).To(Equal(fiber.StatusOK))
+			Expect(drawdownMeasure).To(Equal(openapi.DrawdownMeasureContribution))
+		})
+
+		It("returns 422 for an unknown drawdown measure", func() {
+			status, _ := get("/portfolios/" + slug + "/drawdowns?securities=BBG1&measure=bogus")
+			Expect(status).To(Equal(fiber.StatusUnprocessableEntity))
 		})
 
 		It("passes trimmed, de-duplicated ids to the reader", func() {
@@ -144,7 +164,7 @@ var _ = Describe("Security filter endpoints", func() {
 			reader.performanceFn = func(_ context.Context, _ string, _, _ *time.Time, _ []string) (*openapi.PortfolioPerformance, error) {
 				return nil, unknown
 			}
-			reader.drawdownsFn = func(_ context.Context, _ []string) ([]openapi.Drawdown, error) {
+			reader.drawdownsFn = func(_ context.Context, _ []string, _ openapi.DrawdownMeasure) ([]openapi.Drawdown, error) {
 				return nil, unknown
 			}
 

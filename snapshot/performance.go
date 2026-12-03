@@ -26,12 +26,12 @@ import (
 )
 
 // Performance streams the portfolio + benchmark equity curves, optionally
-// filtered by date range. When securityIDs is non-empty, portfolioValue is
-// replaced by the compounded daily contribution of those securities to
-// portfolio return, computed over the full history before the date window is
-// applied so a windowed request matches the same slice of a full request.
+// filtered by date range. When securityIDs is non-empty, each point also
+// carries selectedValue and selectedMarketValue for those securities, computed
+// over the full history before the date window is applied so a windowed
+// request matches the same slice of a full request.
 func (r *Reader) Performance(ctx context.Context, slug string, from, to *time.Time, securityIDs []string) (*openapi.PortfolioPerformance, error) {
-	filteredValues, err := r.filteredValuesByDate(ctx, securityIDs)
+	selectionByDate, err := r.selectionByDate(ctx, securityIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -91,8 +91,9 @@ func (r *Reader) Performance(ctx context.Context, slug string, from, to *time.Ti
 		Points:        make([]openapi.PerformancePoint, 0, len(order)),
 	}
 	for _, k := range order {
-		if filteredValues != nil {
-			points[k].PortfolioValue = filteredValues[k]
+		if selection, ok := selectionByDate[k]; ok {
+			points[k].SelectedValue = &selection.value
+			points[k].SelectedMarketValue = &selection.marketValue
 		}
 		out.Points = append(out.Points, *points[k])
 	}
@@ -104,21 +105,21 @@ func (r *Reader) Performance(ctx context.Context, slug string, from, to *time.Ti
 	return &out, nil
 }
 
-// filteredValuesByDate returns the contribution curve for securityIDs keyed
-// by date, or nil when no filter is set.
-func (r *Reader) filteredValuesByDate(ctx context.Context, securityIDs []string) (map[string]float64, error) {
+// selectionByDate returns the selection series for securityIDs keyed by date,
+// or nil when no filter is set.
+func (r *Reader) selectionByDate(ctx context.Context, securityIDs []string) (map[string]selectionDay, error) {
 	if len(securityIDs) == 0 {
 		return nil, nil
 	}
-	curve, err := r.filteredCurve(ctx, securityIDs)
+	series, err := r.loadSelection(ctx, securityIDs)
 	if err != nil {
 		return nil, err
 	}
-	valuesByDate := make(map[string]float64, len(curve))
-	for _, point := range curve {
-		valuesByDate[point.d.Format(dateLayout)] = point.v
+	byDate := make(map[string]selectionDay, len(series))
+	for _, day := range series {
+		byDate[day.date.Format(dateLayout)] = day
 	}
-	return valuesByDate, nil
+	return byDate, nil
 }
 
 func rebaseBenchmark(points []openapi.PerformancePoint) {

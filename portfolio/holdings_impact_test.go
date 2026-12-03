@@ -132,6 +132,20 @@ var _ = Describe("Handler.HoldingsImpact", func() {
 		Expect(capturedTopN).To(Equal(50))
 	})
 
+	It("asks for every holding when top=all", func() {
+		var capturedTopN int
+		reader.holdingsImpactFn = func(_ context.Context, s string, topN int) (*openapi.HoldingsImpactResponse, error) {
+			capturedTopN = topN
+			return &openapi.HoldingsImpactResponse{PortfolioSlug: s}, nil
+		}
+
+		req := httptest.NewRequest("GET", "/portfolios/"+slug+"/holdings-impact?top=all", nil)
+		resp, err := app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
+		Expect(capturedTopN).To(Equal(portfolio.AllHoldings))
+	})
+
 	It("returns 404 when the portfolio is not found", func() {
 		req := httptest.NewRequest("GET", "/portfolios/does-not-exist/holdings-impact", nil)
 		resp, err := app.Test(req)

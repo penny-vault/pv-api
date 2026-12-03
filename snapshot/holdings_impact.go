@@ -20,12 +20,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/oapi-codegen/runtime/types"
 
 	"github.com/penny-vault/pv-api/openapi"
+	"github.com/penny-vault/pv-api/portfolio"
 )
 
 const (
@@ -42,11 +44,12 @@ var ErrZeroV0 = errors.New("holdings-impact: opening equity is zero")
 // identity exceeds residualTolerance, indicating an internal accounting bug.
 var ErrResidualCheck = errors.New("holdings-impact: residual check failed")
 
-// HoldingsImpact returns per-ticker contribution to portfolio return across
-// canonical periods (inception, 5y, 3y, 1y, ytd). Items per period are capped
-// at topN; the remainder is summed into rest. Contributions are expressed as
-// fractions of the period's opening portfolio equity; items + rest sums to
-// the period's cumulative return.
+// HoldingsImpact returns per-ticker contribution to portfolio return, and each
+// ticker's own return, across canonical periods (inception, 5y, 3y, 1y, ytd).
+// Items per period are capped at topN, or uncapped when it is
+// portfolio.AllHoldings; the remainder is summed into rest. Contributions are
+// expressed as fractions of the period's opening portfolio equity; items + rest
+// sums to the period's cumulative return.
 func (r *Reader) HoldingsImpact(ctx context.Context, slug string, topN int) (*openapi.HoldingsImpactResponse, error) {
 	topN = clampTopN(topN)
 
@@ -59,6 +62,7 @@ func (r *Reader) HoldingsImpact(ctx context.Context, slug string, topN int) (*op
 	}
 
 	windows := buildPeriodWindows(timeline)
+	pnlByDay := dailyPNL(timeline)
 
 	out := &openapi.HoldingsImpactResponse{
 		PortfolioSlug: slug,
@@ -67,7 +71,7 @@ func (r *Reader) HoldingsImpact(ctx context.Context, slug string, topN int) (*op
 		Periods:       make([]openapi.HoldingsImpactPeriod, 0, len(windows)),
 	}
 	for _, w := range windows {
-		p, err := computePeriod(timeline, w, topN)
+		p, err := computePeriod(timeline, pnlByDay, w, topN)
 		if err != nil {
 			return nil, err
 		}
@@ -77,6 +81,9 @@ func (r *Reader) HoldingsImpact(ctx context.Context, slug string, topN int) (*op
 }
 
 func clampTopN(n int) int {
+	if n == portfolio.AllHoldings {
+		return n
+	}
 	if n < minTopN {
 		return minTopN
 	}
@@ -92,61 +99,67 @@ type periodWindow struct {
 	endIdx    int
 }
 
-// buildPeriodWindows returns the canonical periods in the order
-// inception, 5y, 3y, 1y, ytd. A window is included only if its snapped
-// start index is strictly before the end index.
+// buildPeriodWindows returns the canonical periods in the order inception, 5y,
+// 3y, 1y, ytd. Each starts at the close it is measured from, so the first
+// trading day after that close counts:
+//
+//   - inception: the first day with V > 0
+//   - 5y/3y/1y: the last day on or before (last day minus N years); omitted
+//     when that date is before inception
+//   - ytd: the last day of the prior calendar year, or inception if the
+//     portfolio started this year
+//
+// Every period ends on the last day. Returns nil when no day after inception
+// exists. A period whose starting equity is zero is omitted.
 func buildPeriodWindows(timeline []timelineDay) []periodWindow {
-	last := timeline[len(timeline)-1].date
+	inceptionIdx := slices.IndexFunc(timeline, func(day timelineDay) bool { return day.v > 0 })
 	endIdx := len(timeline) - 1
+	if inceptionIdx < 0 || inceptionIdx >= endIdx {
+		return nil
+	}
+	last := timeline[endIdx].date
+	inceptionDate := timeline[inceptionIdx].date
 
-	type spec struct {
+	windows := []periodWindow{{id: periodInception, label: labelInception, startIdx: inceptionIdx, endIdx: endIdx}}
+	addWindow := func(id, label string, startIdx int) {
+		if timeline[startIdx].v != 0 {
+			windows = append(windows, periodWindow{id: id, label: label, startIdx: startIdx, endIdx: endIdx})
+		}
+	}
+	trailing := []struct {
 		id, label string
-		start     time.Time
+		years     int
+	}{
+		{period5Y, label5Y, 5},
+		{period3Y, label3Y, 3},
+		{period1Y, label1Y, 1},
 	}
-	specs := []spec{
-		{periodInception, labelInception, timeline[0].date},
-		{period5Y, label5Y, yearsBefore(last, 5)},
-		{period3Y, label3Y, yearsBefore(last, 3)},
-		{period1Y, label1Y, yearsBefore(last, 1)},
-		{periodYTD, labelYTD, time.Date(last.Year(), 1, 1, 0, 0, 0, 0, last.Location())},
-	}
-
-	var out []periodWindow
-	for _, s := range specs {
-		// Omit fixed-length trailing windows (5y/3y/1y) when history is
-		// shorter than the requested span — i.e. the requested start date
-		// is before the earliest bar we have. YTD and inception are always
-		// reported when any timeline exists.
-		if s.id != periodInception && s.id != periodYTD && timeline[0].date.After(s.start) {
+	for _, spec := range trailing {
+		target := yearsBefore(last, spec.years)
+		if target.Before(inceptionDate) {
 			continue
 		}
-		idx := snapForward(timeline, s.start)
-		if idx < 0 || idx >= endIdx {
-			continue
-		}
-		// Advance past leading days where portfolio equity is zero (newly
-		// funded portfolios start at V=0 before the first deposit lands).
-		// If every remaining day in the window has V==0, omit the period.
-		for idx < endIdx && timeline[idx].v == 0 {
-			idx++
-		}
-		if idx >= endIdx {
-			continue
-		}
-		out = append(out, periodWindow{id: s.id, label: s.label, startIdx: idx, endIdx: endIdx})
+		addWindow(spec.id, spec.label, lastOnOrBefore(timeline, target))
 	}
-	return out
+	priorYearEnd := time.Date(last.Year()-1, time.December, 31, 0, 0, 0, 0, last.Location())
+	addWindow(periodYTD, labelYTD, max(inceptionIdx, lastOnOrBefore(timeline, priorYearEnd)))
+	return windows
 }
 
-// snapForward returns the first index i such that timeline[i].date >= want,
-// or -1 if none exists.
-func snapForward(timeline []timelineDay, want time.Time) int {
-	for i, d := range timeline {
-		if !d.date.Before(want) {
-			return i
+// yearsBefore returns the calendar date the given number of years before t.
+func yearsBefore(t time.Time, years int) time.Time {
+	return time.Date(t.Year()-years, t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+}
+
+// lastOnOrBefore returns the index of the last timeline day on or before
+// want, or 0 when every day is after it.
+func lastOnOrBefore(timeline []timelineDay, want time.Time) int {
+	for dayIdx := len(timeline) - 1; dayIdx >= 0; dayIdx-- {
+		if !timeline[dayIdx].date.After(want) {
+			return dayIdx
 		}
 	}
-	return -1
+	return 0
 }
 
 // computePeriod builds one HoldingsImpactPeriod. It enforces the identity
@@ -155,7 +168,7 @@ func snapForward(timeline []timelineDay, want time.Time) int {
 //
 // by summing pnl across every ticker that appears in positions on any day in
 // [startIdx..endIdx] and checking the residual against residualTolerance.
-func computePeriod(timeline []timelineDay, w periodWindow, topN int) (*openapi.HoldingsImpactPeriod, error) {
+func computePeriod(timeline []timelineDay, pnlByDay []map[tickerKey]float64, w periodWindow, topN int) (*openapi.HoldingsImpactPeriod, error) {
 	t0 := timeline[w.startIdx].date
 	t1 := timeline[w.endIdx].date
 	v0 := timeline[w.startIdx].v
@@ -165,7 +178,7 @@ func computePeriod(timeline []timelineDay, w periodWindow, topN int) (*openapi.H
 		return nil, fmt.Errorf("%w: period %s", ErrZeroV0, w.id)
 	}
 
-	items, totalPNL := computePeriodItems(timeline, w, v0)
+	items, totalPNL := computePeriodItems(timeline, pnlByDay, w, v0)
 
 	residual := (v1 - v0) - totalPNL
 	if math.Abs(residual) > residualTolerance {
@@ -228,7 +241,7 @@ func round6(x float64) float64 {
 // computePeriodItems builds the per-ticker contribution items and the total
 // P&L for a period window. Returns the unsorted items along with their
 // summed pnl so the caller can verify the residual identity.
-func computePeriodItems(timeline []timelineDay, w periodWindow, v0 float64) ([]openapi.HoldingsImpactItem, float64) {
+func computePeriodItems(timeline []timelineDay, pnlByDay []map[tickerKey]float64, w periodWindow, v0 float64) ([]openapi.HoldingsImpactItem, float64) {
 	keys := map[tickerKey]struct{}{}
 	for i := w.startIdx; i <= w.endIdx; i++ {
 		for k := range timeline[i].positions {
@@ -238,7 +251,7 @@ func computePeriodItems(timeline []timelineDay, w periodWindow, v0 float64) ([]o
 	items := make([]openapi.HoldingsImpactItem, 0, len(keys))
 	var totalPNL float64
 	for k := range keys {
-		item, pnl := computePeriodItem(timeline, w, k, v0)
+		item, pnl := computePeriodItem(timeline, pnlByDay, w, k, v0)
 		totalPNL += pnl
 		items = append(items, item)
 	}
@@ -247,17 +260,15 @@ func computePeriodItems(timeline []timelineDay, w periodWindow, v0 float64) ([]o
 
 // computePeriodItem returns the per-ticker holdings-impact item plus the
 // raw P&L contribution (used to verify the residual identity).
-func computePeriodItem(timeline []timelineDay, w periodWindow, k tickerKey, v0 float64) (openapi.HoldingsImpactItem, float64) {
-	mv0 := timeline[w.startIdx].positions[k].mv
-	mv1 := timeline[w.endIdx].positions[k].mv
-
-	// flowSum is summed on (t0, t1] — transactions on t0 itself are excluded,
-	// since mv0 already reflects the post-t0-transaction balance.
-	var flowSum float64
+func computePeriodItem(timeline []timelineDay, pnlByDay []map[tickerKey]float64, w periodWindow, k tickerKey, v0 float64) (openapi.HoldingsImpactItem, float64) {
+	// Summed on (t0, t1]: transactions on t0 itself are excluded, since the
+	// t0 close already reflects them.
+	var pnl float64
+	growth := 1.0
 	for i := w.startIdx + 1; i <= w.endIdx; i++ {
-		flowSum += timeline[i].flows[k]
+		pnl += pnlByDay[i][k]
+		growth *= growthFactor(pnlByDay[i][k], timeline[i-1].positions[k].mv)
 	}
-	pnl := (mv1 - mv0) - flowSum
 
 	var weightSum float64
 	var weightCount int
@@ -278,10 +289,11 @@ func computePeriodItem(timeline []timelineDay, w periodWindow, k tickerKey, v0 f
 	}
 
 	item := openapi.HoldingsImpactItem{
-		Ticker:       k.ticker,
-		Contribution: pnl / v0, // full precision; rounded after split below
-		AvgWeight:    round6(avgWeight),
-		HoldingDays:  holdingDays,
+		Ticker:        k.ticker,
+		Contribution:  pnl / v0, // full precision; rounded after split below
+		HoldingReturn: round6(growth - 1),
+		AvgWeight:     round6(avgWeight),
+		HoldingDays:   holdingDays,
 	}
 	if k.figi != "" {
 		figi := k.figi

@@ -182,7 +182,7 @@ var _ = Describe("Reader.HoldingsImpact", func() {
 			`DELETE FROM positions_daily WHERE date='2024-01-02' AND ticker='VTI'`,
 			`UPDATE positions_daily SET market_value=100000, quantity=100000 WHERE date='2024-01-02' AND ticker='$CASH'`,
 			`DELETE FROM transactions WHERE date='2024-01-02'`,
-			`INSERT INTO transactions VALUES (1, '2024-01-03', 'buy', 'VTI', 'BBG000BDTBL9', 100, 100, 10000, 0, 'mid buy')`,
+			`INSERT INTO transactions VALUES (1, '2024-01-03', 'buy', 'VTI', 'BBG000BDTBL9', 100, 100, -10000, 0, 'mid buy')`,
 		})).To(Succeed())
 
 		r2, err := snapshot.Open(path2)

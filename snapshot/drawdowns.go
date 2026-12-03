@@ -27,15 +27,25 @@ import (
 
 // Drawdowns streams the portfolio_value series and emits a Drawdown
 // record for each peak-to-trough-to-recovery cycle, sorted by depth
-// (deepest first). When securityIDs is non-empty the drawdowns are
-// detected on the contribution curve of those securities instead.
-func (r *Reader) Drawdowns(ctx context.Context, securityIDs []string) ([]openapi.Drawdown, error) {
+// (deepest first). When securityIDs is non-empty the drawdowns are those of
+// the selected securities instead: of their own return, or, when measure is
+// contribution, of their cumulative profit relative to portfolio value at the
+// peak. measure is ignored when securityIDs is empty.
+func (r *Reader) Drawdowns(ctx context.Context, securityIDs []string, measure openapi.DrawdownMeasure) ([]openapi.Drawdown, error) {
 	if len(securityIDs) > 0 {
-		curve, err := r.filteredCurve(ctx, securityIDs)
+		selection, err := r.loadSelection(ctx, securityIDs)
 		if err != nil {
 			return nil, err
 		}
-		return drawdownsFromSeries(curve), nil
+		series := make([]perfPoint, len(selection))
+		for dayIdx, day := range selection {
+			if measure == openapi.DrawdownMeasureContribution {
+				series[dayIdx] = perfPoint{d: day.date, v: day.value, base: day.portfolioValue}
+			} else {
+				series[dayIdx] = perfPoint{d: day.date, v: day.returnIndex, base: day.returnIndex}
+			}
+		}
+		return drawdownsFromSeries(series), nil
 	}
 
 	rows, err := r.db.QueryContext(ctx,
@@ -54,7 +64,7 @@ func (r *Reader) Drawdowns(ctx context.Context, securityIDs []string) ([]openapi
 			return nil, fmt.Errorf("drawdowns scan: %w", err)
 		}
 		t, _ := time.Parse(dateLayout, s)
-		series = append(series, perfPoint{t, v})
+		series = append(series, perfPoint{d: t, v: v, base: v})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -76,6 +86,8 @@ func drawdownsFromSeries(series []perfPoint) []openapi.Drawdown {
 type perfPoint struct {
 	d time.Time
 	v float64
+	// base is what a fall from this point is divided by to get its depth.
+	base float64
 }
 
 // minDrawdownDepth is the minimum absolute depth (as a fraction) a cycle must
@@ -123,7 +135,7 @@ func detectDrawdowns(series []perfPoint) []openapi.Drawdown {
 		}
 		if !inDrawdown || p.v < trough.v {
 			trough = p
-			depth = (p.v - peak.v) / peak.v
+			depth = (p.v - peak.v) / peak.base
 		}
 		inDrawdown = true
 	}

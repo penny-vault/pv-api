@@ -20,6 +20,8 @@ import (
 	"strconv"
 
 	"github.com/gofiber/fiber/v3"
+
+	"github.com/penny-vault/pv-api/openapi"
 )
 
 // HoldingsImpact returns per-ticker contribution to portfolio return across
@@ -36,10 +38,14 @@ func (h *Handler) HoldingsImpact(c fiber.Ctx) error {
 	})
 }
 
-// parseTopN returns a clamped integer; invalid or empty input yields the default 10.
+// parseTopN returns AllHoldings for "all", otherwise a clamped integer; invalid
+// or empty input yields the default 10.
 func parseTopN(raw string) int {
 	if raw == "" {
 		return 10
+	}
+	if raw == string(openapi.HoldingsImpactTopAll) {
+		return AllHoldings
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 1 {

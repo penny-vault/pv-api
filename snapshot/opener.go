@@ -69,8 +69,8 @@ func (a readerAdapter) Performance(ctx context.Context, slug string, from, to *t
 	return resp, translateFilterError(err)
 }
 
-func (a readerAdapter) Drawdowns(ctx context.Context, securities []string) ([]openapi.Drawdown, error) {
-	resp, err := a.Reader.Drawdowns(ctx, securities)
+func (a readerAdapter) Drawdowns(ctx context.Context, securities []string, measure openapi.DrawdownMeasure) ([]openapi.Drawdown, error) {
+	resp, err := a.Reader.Drawdowns(ctx, securities, measure)
 	return resp, translateFilterError(err)
 }
 
