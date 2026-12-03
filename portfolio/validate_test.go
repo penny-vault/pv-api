@@ -266,6 +266,19 @@ var _ = Describe("DiffParameters", func() {
 		Expect(d.Compatible()).To(BeFalse())
 	})
 
+	It("keeps a string parameter that becomes a weighted asset list", func() {
+		old := strategy.Describe{Parameters: []strategy.DescribeParameter{{Name: "holdings", Type: "string"}}}
+		newDesc := strategy.Describe{Parameters: []strategy.DescribeParameter{
+			{Name: "holdings", Type: "portfolio.WeightedAssetList"},
+		}}
+		d := portfolio.DiffParameters(old, newDesc)
+		Expect(d.Kept).To(ConsistOf("holdings"))
+		Expect(d.Compatible()).To(BeTrue())
+
+		reversed := portfolio.DiffParameters(newDesc, old)
+		Expect(reversed.Retyped).To(HaveLen(1))
+	})
+
 	It("handles a mix of all five buckets", func() {
 		old := strategy.Describe{Parameters: []strategy.DescribeParameter{
 			{Name: "kept", Type: "int"},
