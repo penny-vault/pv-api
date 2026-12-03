@@ -16,22 +16,22 @@ const (
 
 // Defines values for AlertFrequency.
 const (
-	AlertFrequencyDaily        AlertFrequency = "daily"
-	AlertFrequencyMonthly      AlertFrequency = "monthly"
-	AlertFrequencyScheduledRun AlertFrequency = "scheduled_run"
-	AlertFrequencyWeekly       AlertFrequency = "weekly"
+	Daily        AlertFrequency = "daily"
+	Monthly      AlertFrequency = "monthly"
+	ScheduledRun AlertFrequency = "scheduled_run"
+	Weekly       AlertFrequency = "weekly"
 )
 
 // Valid indicates whether the value is a known member of the AlertFrequency enum.
 func (e AlertFrequency) Valid() bool {
 	switch e {
-	case AlertFrequencyDaily:
+	case Daily:
 		return true
-	case AlertFrequencyMonthly:
+	case Monthly:
 		return true
-	case AlertFrequencyScheduledRun:
+	case ScheduledRun:
 		return true
-	case AlertFrequencyWeekly:
+	case Weekly:
 		return true
 	default:
 		return false
@@ -95,27 +95,6 @@ func (e MetricFormat) Valid() bool {
 	case Number:
 		return true
 	case Percent:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PortfolioPerformanceResolution.
-const (
-	PortfolioPerformanceResolutionDaily   PortfolioPerformanceResolution = "daily"
-	PortfolioPerformanceResolutionMonthly PortfolioPerformanceResolution = "monthly"
-	PortfolioPerformanceResolutionWeekly  PortfolioPerformanceResolution = "weekly"
-)
-
-// Valid indicates whether the value is a known member of the PortfolioPerformanceResolution enum.
-func (e PortfolioPerformanceResolution) Valid() bool {
-	switch e {
-	case PortfolioPerformanceResolutionDaily:
-		return true
-	case PortfolioPerformanceResolutionMonthly:
-		return true
-	case PortfolioPerformanceResolutionWeekly:
 		return true
 	default:
 		return false
@@ -608,27 +587,6 @@ func (e GetPortfolioMetricsParamsMetric) Valid() bool {
 	}
 }
 
-// Defines values for GetPortfolioPerformanceParamsResolution.
-const (
-	Daily   GetPortfolioPerformanceParamsResolution = "daily"
-	Monthly GetPortfolioPerformanceParamsResolution = "monthly"
-	Weekly  GetPortfolioPerformanceParamsResolution = "weekly"
-)
-
-// Valid indicates whether the value is a known member of the GetPortfolioPerformanceParamsResolution enum.
-func (e GetPortfolioPerformanceParamsResolution) Valid() bool {
-	switch e {
-	case Daily:
-		return true
-	case Monthly:
-		return true
-	case Weekly:
-		return true
-	default:
-		return false
-	}
-}
-
 // Alert defines model for Alert.
 type Alert struct {
 	// Frequency How often the alert fires. `scheduled_run` fires on every completed backtest run; the others fire on calendar cadence.
@@ -1098,15 +1056,11 @@ type PortfolioMetrics struct {
 
 // PortfolioPerformance defines model for PortfolioPerformance.
 type PortfolioPerformance struct {
-	From          openapi_types.Date              `json:"from"`
-	Points        []PerformancePoint              `json:"points"`
-	PortfolioSlug string                          `json:"portfolioSlug"`
-	Resolution    *PortfolioPerformanceResolution `json:"resolution,omitempty"`
-	To            openapi_types.Date              `json:"to"`
+	From          openapi_types.Date `json:"from"`
+	Points        []PerformancePoint `json:"points"`
+	PortfolioSlug string             `json:"portfolioSlug"`
+	To            openapi_types.Date `json:"to"`
 }
-
-// PortfolioPerformanceResolution defines model for PortfolioPerformance.Resolution.
-type PortfolioPerformanceResolution string
 
 // PortfolioSecuritiesResponse defines model for PortfolioSecuritiesResponse.
 type PortfolioSecuritiesResponse struct {
@@ -1492,15 +1446,9 @@ type GetPortfolioPerformanceParams struct {
 	// To ISO date (YYYY-MM-DD). Inclusive.
 	To *openapi_types.Date `form:"to,omitempty" json:"to,omitempty"`
 
-	// Resolution Downsample target. `daily` (default) or `weekly`/`monthly` for coarser series.
-	Resolution *GetPortfolioPerformanceParamsResolution `form:"resolution,omitempty" json:"resolution,omitempty"`
-
 	// Securities Comma-separated security ids (composite FIGI, or "$CASH") from `/portfolios/{slug}/securities`. On `/performance`, adds selectedValue (starting value plus the selected securities' cumulative profit) and selectedMarketValue (their market value) to each point. Duplicate ids are ignored; an id the portfolio never held responds 422. Omitted or empty means unfiltered.
 	Securities *SecuritiesFilter `form:"securities,omitempty" json:"securities,omitempty"`
 }
-
-// GetPortfolioPerformanceParamsResolution defines parameters for GetPortfolioPerformance.
-type GetPortfolioPerformanceParamsResolution string
 
 // GetPortfolioTransactionsParams defines parameters for GetPortfolioTransactions.
 type GetPortfolioTransactionsParams struct {
