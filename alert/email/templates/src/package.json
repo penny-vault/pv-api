@@ -4,6 +4,10 @@
   "devDependencies": {
     "mjml": "5.4.1"
   },
+  "overrides": {
+    "glob": "^14.0.7",
+    "minimatch": "^11.0.10"
+  },
   "scripts": {
     "build": "mjml success.mjml -o ../success.html && mjml failure.mjml -o ../failure.html"
   }
