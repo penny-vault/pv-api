@@ -2,7 +2,7 @@
   "name": "pv-email-templates",
   "private": true,
   "devDependencies": {
-    "mjml": "5.4.0"
+    "mjml": "5.4.1"
   },
   "scripts": {
     "build": "mjml success.mjml -o ../success.html && mjml failure.mjml -o ../failure.html"

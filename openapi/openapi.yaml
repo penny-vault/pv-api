@@ -170,6 +170,7 @@ paths:
             type: string
             enum: [daily, weekly, monthly]
             default: daily
+        - $ref: '#/components/parameters/SecuritiesFilter'
       responses:
         '200':
           description: Equity-curve time series
@@ -183,6 +184,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -474,8 +477,12 @@ paths:
       tags: [Portfolios]
       operationId: getPortfolioDrawdowns
       summary: Drawdown list ordered by depth (deepest first)
+      description: |
+        With `securities`, drawdowns are detected on the filtered
+        portfolioValue series that `/performance` returns for the same ids.
       parameters:
         - $ref: '#/components/parameters/PortfolioSlug'
+        - $ref: '#/components/parameters/SecuritiesFilter'
       responses:
         '200':
           description: Drawdowns
@@ -491,6 +498,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -807,6 +816,37 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /portfolios/{slug}/securities:
+    get:
+      tags: [Portfolios]
+      operationId: getPortfolioSecurities
+      summary: Every security the portfolio has held
+      description: |
+        Lists every security that appears in the portfolio's daily positions
+        on any day, plus the `$CASH` bucket, with each security's compounded
+        contribution to portfolio return per period. Ordered by holdingDays
+        (descending), then avgWeightHeld (descending), then ticker. The full
+        list is returned. Each `id` is the value accepted by the `securities`
+        filter on `/performance` and `/drawdowns`. Responds 404 when the
+        snapshot has no daily positions.
+      parameters:
+        - $ref: '#/components/parameters/PortfolioSlug'
+      responses:
+        '200':
+          description: Securities held over the portfolio's history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioSecuritiesResponse'
+        '202':
+          $ref: '#/components/responses/Recalculating'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
   /portfolios/{slug}/prediction:
     get:
       tags: [Portfolios]
@@ -1064,6 +1104,18 @@ components:
       schema:
         type: string
         pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    SecuritiesFilter:
+      name: securities
+      in: query
+      required: false
+      description: >
+        Comma-separated security ids (composite FIGI, or "$CASH") from
+        `/portfolios/{slug}/securities`. When present, portfolioValue becomes
+        the compounded daily contribution of these securities to portfolio
+        return. Duplicate ids are ignored; an id the portfolio never held
+        responds 422. Omitted or empty means unfiltered.
+      schema:
+        type: string
 
   responses:
     BadRequest:
@@ -1791,6 +1843,99 @@ components:
             $ref: '#/components/schemas/HoldingsImpactItem'
         rest:
           $ref: '#/components/schemas/HoldingsImpactRest'
+
+    PortfolioSecuritiesResponse:
+      type: object
+      required: [portfolioSlug, asOf, securities]
+      properties:
+        portfolioSlug:
+          type: string
+        asOf:
+          type: string
+          format: date
+        periods:
+          type: array
+          description: Periods that apply to this portfolio's history, in the order inception, 5y, 3y, 1y, ytd.
+          items:
+            $ref: '#/components/schemas/PortfolioSecurityPeriod'
+        securities:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortfolioSecurity'
+
+    PortfolioSecurityPeriod:
+      type: object
+      required: [period, label, startDate, endDate, portfolioReturn, interaction]
+      properties:
+        period:
+          type: string
+          enum: [inception, 5y, 3y, 1y, ytd]
+        label:
+          type: string
+        startDate:
+          type: string
+          format: date
+          description: >
+            Base point of the period: the first day with positive equity for
+            inception; the last day of the prior calendar year for ytd (or the
+            first day with positive equity if the portfolio started this year);
+            the last day on or before the end date minus N years for 1y/3y/5y.
+        endDate:
+          type: string
+          format: date
+          description: End point of the period (the last day of history).
+        portfolioReturn:
+          type: number
+          format: double
+          description: >
+            Compounded return of all securities over the period. Equals the
+            change in portfolio equity when there are no external flows in the
+            period.
+        interaction:
+          type: number
+          format: double
+          description: >
+            portfolioReturn minus the sum of every security's contribution for
+            this period. Daily contributions compound, so per-security period
+            returns do not add up exactly to the total; this is the remainder,
+            which lets the contributions reconcile to portfolioReturn.
+
+    PortfolioSecurity:
+      type: object
+      required: [id, ticker, holdingDays, avgWeightHeld, firstHeld, lastHeld, contribution]
+      properties:
+        id:
+          type: string
+          description: Composite FIGI, or "$CASH" for the cash bucket. This is the value to pass in the `securities` filter.
+        ticker:
+          type: string
+        figi:
+          type: string
+          nullable: true
+        holdingDays:
+          type: integer
+          format: int64
+          description: Days with non-zero market value or quantity.
+        avgWeightHeld:
+          type: number
+          format: double
+          description: Mean of market value / portfolio equity over the days the security was held (days with positive equity only).
+        firstHeld:
+          type: string
+          format: date
+        lastHeld:
+          type: string
+          format: date
+        contribution:
+          type: object
+          description: >
+            This security's compounded contribution to portfolio return over
+            each period, keyed by period id, with one key per entry in
+            `periods`. Matches the same window read from `/performance` filtered
+            to this security. 0 when the security was not held in the period.
+          additionalProperties:
+            type: number
+            format: double
 
     HoldingsImpactItem:
       type: object

@@ -33,7 +33,7 @@ var _ = Describe("Drawdowns", func() {
 		Expect(err).NotTo(HaveOccurred())
 		defer r.Close()
 
-		dds, err := r.Drawdowns(context.Background())
+		dds, err := r.Drawdowns(context.Background(), nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(dds).To(HaveLen(1))
 		Expect(dds[0].Start.Format("2006-01-02")).To(Equal("2024-01-03"))

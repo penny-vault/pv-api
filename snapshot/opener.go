@@ -59,6 +59,34 @@ func (a readerAdapter) HoldingsImpact(ctx context.Context, slug string, topN int
 	return resp, err
 }
 
+func (a readerAdapter) Securities(ctx context.Context, slug string) (*openapi.PortfolioSecuritiesResponse, error) {
+	resp, err := a.Reader.Securities(ctx, slug)
+	return resp, translateFilterError(err)
+}
+
+func (a readerAdapter) Performance(ctx context.Context, slug string, from, to *time.Time, securities []string) (*openapi.PortfolioPerformance, error) {
+	resp, err := a.Reader.Performance(ctx, slug, from, to, securities)
+	return resp, translateFilterError(err)
+}
+
+func (a readerAdapter) Drawdowns(ctx context.Context, securities []string) ([]openapi.Drawdown, error) {
+	resp, err := a.Reader.Drawdowns(ctx, securities)
+	return resp, translateFilterError(err)
+}
+
+// translateFilterError maps snapshot errors raised by security-filtered reads
+// onto their portfolio-layer equivalents.
+func translateFilterError(err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return portfolio.ErrSnapshotNotFound
+	}
+	var unknownSecurities *UnknownSecuritiesError
+	if errors.As(err, &unknownSecurities) {
+		return &portfolio.UnknownSecuritiesError{IDs: unknownSecurities.IDs}
+	}
+	return err
+}
+
 var _ portfolio.SnapshotReader = readerAdapter{}
 
 // Opener satisfies portfolio.SnapshotOpener.

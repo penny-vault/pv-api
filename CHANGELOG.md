@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /portfolios/{slug}/securities` lists every security a portfolio has
+  held, with holding days, average weight while held, first/last held
+  dates, and each security's contribution to portfolio return over the
+  inception, 5y, 3y, 1y and ytd periods.
+- `GET /portfolios/{slug}/performance` and `GET /portfolios/{slug}/drawdowns`
+  accept a `securities` filter that shows the compounded contribution of the
+  chosen securities to portfolio return.
+
 ## [3.1.2] - 2026-07-14
 
 ### Added

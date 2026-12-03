@@ -18,6 +18,7 @@ package portfolio
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/penny-vault/pv-api/openapi"
@@ -29,19 +30,32 @@ import (
 // so the portfolio layer does not need to import the snapshot package.
 var ErrSnapshotNotFound = errors.New("snapshot: not found")
 
+// UnknownSecuritiesError is returned by filtered snapshot reads when the
+// securities filter names ids the portfolio never held. Handlers answer it
+// with 422. snapshot.Opener translates the snapshot package's equivalent
+// error to this type.
+type UnknownSecuritiesError struct {
+	IDs []string
+}
+
+func (e *UnknownSecuritiesError) Error() string {
+	return "unknown securities: " + strings.Join(e.IDs, ", ")
+}
+
 // SnapshotReader is the subset of snapshot.Reader that portfolio handlers
 // need. Redeclared here so handler tests can provide a fake without
 // linking snapshot's modernc-sqlite dependency.
 type SnapshotReader interface {
 	Summary(ctx context.Context) (*openapi.PortfolioSummary, error)
-	Drawdowns(ctx context.Context) ([]openapi.Drawdown, error)
+	Drawdowns(ctx context.Context, securities []string) ([]openapi.Drawdown, error)
 	Statistics(ctx context.Context) ([]openapi.PortfolioStatistic, error)
 	TrailingReturns(ctx context.Context) ([]openapi.TrailingReturnRow, error)
 	CurrentHoldings(ctx context.Context) (*openapi.HoldingsResponse, error)
 	HoldingsAsOf(ctx context.Context, date time.Time) (*openapi.HoldingsAsOfResponse, error)
 	HoldingsHistory(ctx context.Context, from, to *time.Time) (*openapi.HoldingsHistoryResponse, error)
 	HoldingsImpact(ctx context.Context, slug string, topN int) (*openapi.HoldingsImpactResponse, error)
-	Performance(ctx context.Context, slug string, from, to *time.Time) (*openapi.PortfolioPerformance, error)
+	Performance(ctx context.Context, slug string, from, to *time.Time, securities []string) (*openapi.PortfolioPerformance, error)
+	Securities(ctx context.Context, slug string) (*openapi.PortfolioSecuritiesResponse, error)
 	Transactions(ctx context.Context, filter SnapshotTxFilter) (*openapi.TransactionsResponse, error)
 	Metrics(ctx context.Context, windows, metrics []string) (*openapi.PortfolioMetrics, error)
 	Prediction(ctx context.Context) (*openapi.PredictionResponse, error)

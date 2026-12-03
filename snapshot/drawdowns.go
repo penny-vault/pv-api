@@ -27,8 +27,17 @@ import (
 
 // Drawdowns streams the portfolio_value series and emits a Drawdown
 // record for each peak-to-trough-to-recovery cycle, sorted by depth
-// (deepest first).
-func (r *Reader) Drawdowns(ctx context.Context) ([]openapi.Drawdown, error) {
+// (deepest first). When securityIDs is non-empty the drawdowns are
+// detected on the contribution curve of those securities instead.
+func (r *Reader) Drawdowns(ctx context.Context, securityIDs []string) ([]openapi.Drawdown, error) {
+	if len(securityIDs) > 0 {
+		curve, err := r.filteredCurve(ctx, securityIDs)
+		if err != nil {
+			return nil, err
+		}
+		return drawdownsFromSeries(curve), nil
+	}
+
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT date, value FROM perf_data
 		  WHERE `+portfolioValueClause+` ORDER BY date ASC`)
@@ -51,12 +60,17 @@ func (r *Reader) Drawdowns(ctx context.Context) ([]openapi.Drawdown, error) {
 		return nil, err
 	}
 
+	return drawdownsFromSeries(series), nil
+}
+
+// drawdownsFromSeries detects and sorts the drawdowns of an equity series.
+func drawdownsFromSeries(series []perfPoint) []openapi.Drawdown {
 	if len(series) == 0 {
-		return nil, nil
+		return nil
 	}
 	dds := detectDrawdowns(series)
 	sortDrawdowns(dds)
-	return dds, nil
+	return dds
 }
 
 type perfPoint struct {

@@ -62,11 +62,11 @@ func (r *Reader) Kpis(ctx context.Context) (Kpis, error) {
 		metric string
 		window string
 	}{
-		{nil, "TWRR", "ytd"},
-		{nil, "TWRR", "1yr"},
-		{nil, "BenchmarkTWRR", "ytd"},
-		{nil, "BenchmarkTWRR", "1yr"},
-		{nil, "CAGR", "since_inception"},
+		{nil, metricTWRR, windowYTD},
+		{nil, metricTWRR, windowOneYear},
+		{nil, metricBenchmarkTWRR, windowYTD},
+		{nil, metricBenchmarkTWRR, windowOneYear},
+		{nil, metricCAGR, windowSinceInception},
 	}
 	out := Kpis{CurrentValue: curVal, InceptionDate: start}
 	windowed[0].dest = &out.YtdReturn
@@ -87,14 +87,14 @@ func (r *Reader) Kpis(ctx context.Context) (Kpis, error) {
 		legacyName   string
 		canonicalAlt string
 	}{
-		{&out.MaxDrawdown, "max_drawdown", "MaxDrawdown"},
-		{&out.Sharpe, "sharpe_ratio", "Sharpe"},
-		{&out.Sortino, "sortino_ratio", "Sortino"},
-		{&out.Beta, "beta", "Beta"},
-		{&out.Alpha, "alpha", "Alpha"},
-		{&out.StdDev, "std_dev", "StdDev"},
-		{&out.UlcerIndex, "ulcer_index", "UlcerIndex"},
-		{&out.TaxCostRatio, "tax_cost_ratio", "TaxCostRatio"},
+		{&out.MaxDrawdown, "max_drawdown", metricMaxDrawdown},
+		{&out.Sharpe, "sharpe_ratio", metricSharpe},
+		{&out.Sortino, "sortino_ratio", metricSortino},
+		{&out.Beta, "beta", metricBeta},
+		{&out.Alpha, "alpha", metricAlpha},
+		{&out.StdDev, "std_dev", metricStdDev},
+		{&out.UlcerIndex, "ulcer_index", metricUlcerIndex},
+		{&out.TaxCostRatio, "tax_cost_ratio", metricTaxCostRatio},
 	}
 	for _, f := range fullWindow {
 		v, ok, rerr := r.readMetric(ctx, f.legacyName, f.canonicalAlt)

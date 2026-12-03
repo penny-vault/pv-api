@@ -694,14 +694,29 @@ type fakeSnapshotReader struct {
 	metrics          *openapi.PortfolioMetrics
 	prediction       *openapi.PredictionResponse
 	holdingsImpactFn func(ctx context.Context, slug string, topN int) (*openapi.HoldingsImpactResponse, error)
+	drawdownsFn      func(ctx context.Context, securities []string) ([]openapi.Drawdown, error)
+	performanceFn    func(ctx context.Context, slug string, from, to *time.Time, securities []string) (*openapi.PortfolioPerformance, error)
+	securitiesFn     func(ctx context.Context, slug string) (*openapi.PortfolioSecuritiesResponse, error)
 }
 
 func (f *fakeSnapshotReader) Close() error { return nil }
 func (f *fakeSnapshotReader) Summary(_ context.Context) (*openapi.PortfolioSummary, error) {
 	return f.summary, nil
 }
-func (f *fakeSnapshotReader) Drawdowns(_ context.Context) ([]openapi.Drawdown, error) {
+func (f *fakeSnapshotReader) Drawdowns(ctx context.Context, securities []string) ([]openapi.Drawdown, error) {
+	if f.drawdownsFn != nil {
+		return f.drawdownsFn(ctx, securities)
+	}
 	return nil, nil
+}
+func (f *fakeSnapshotReader) Securities(ctx context.Context, slug string) (*openapi.PortfolioSecuritiesResponse, error) {
+	if f.securitiesFn != nil {
+		return f.securitiesFn(ctx, slug)
+	}
+	return &openapi.PortfolioSecuritiesResponse{
+		PortfolioSlug: slug,
+		Securities:    []openapi.PortfolioSecurity{},
+	}, nil
 }
 func (f *fakeSnapshotReader) Statistics(_ context.Context) ([]openapi.PortfolioStatistic, error) {
 	return nil, nil
@@ -718,7 +733,10 @@ func (f *fakeSnapshotReader) HoldingsAsOf(_ context.Context, _ time.Time) (*open
 func (f *fakeSnapshotReader) HoldingsHistory(_ context.Context, _, _ *time.Time) (*openapi.HoldingsHistoryResponse, error) {
 	return nil, nil
 }
-func (f *fakeSnapshotReader) Performance(_ context.Context, _ string, _, _ *time.Time) (*openapi.PortfolioPerformance, error) {
+func (f *fakeSnapshotReader) Performance(ctx context.Context, slug string, from, to *time.Time, securities []string) (*openapi.PortfolioPerformance, error) {
+	if f.performanceFn != nil {
+		return f.performanceFn(ctx, slug, from, to, securities)
+	}
 	return nil, nil
 }
 func (f *fakeSnapshotReader) Transactions(_ context.Context, _ portfolio.SnapshotTxFilter) (*openapi.TransactionsResponse, error) {
