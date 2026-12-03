@@ -1663,7 +1663,7 @@ components:
             Market value of the selected securities at the close. Each day's
             change in selectedValue divided by the prior day's
             selectedMarketValue is their own return for that day (0 when the
-            prior value is 0). Present only when `securities` is set.
+            prior value is not positive). Present only when `securities` is set.
 
     Transaction:
       type: object
@@ -1953,7 +1953,7 @@ components:
         holdingReturn:
           type: number
           format: double
-          description: The security's own time-weighted return over the period, counting only days it was held.
+          description: The security's own time-weighted return over the period, counting only days that start with a positive market value.
         avgWeight:
           type: number
           format: double

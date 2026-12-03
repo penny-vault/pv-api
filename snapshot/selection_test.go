@@ -179,7 +179,7 @@ func contributionBetween(points []openapi.PerformancePoint, start, end int) floa
 func ownReturnBetween(points []openapi.PerformancePoint, start, end int) float64 {
 	growth := 1.0
 	for i := start + 1; i <= end; i++ {
-		if priorMarketValue := *points[i-1].SelectedMarketValue; priorMarketValue != 0 {
+		if priorMarketValue := *points[i-1].SelectedMarketValue; priorMarketValue > 0 {
 			growth *= 1 + (*points[i].SelectedValue-*points[i-1].SelectedValue)/priorMarketValue
 		}
 	}
@@ -209,6 +209,15 @@ var _ = Describe("Own return and contribution", func() {
 		reader := h.open()
 		Expect(ownReturnBetween(performancePoints(reader, "QQQ"), 0, 2)).To(BeNumerically("~", 0.15, 1e-12))
 		Expect(itemsByTicker(holdingsImpact(reader, 10)[0])["QQQ"].HoldingReturn).To(BeNumerically("~", 0.15, 1e-9))
+	})
+
+	It("reports no own return for a short position, only its contribution", func() {
+		h := &history{}
+		h.addDay("2024-01-02", map[string]float64{"SHORT": -50, cashID: 150})
+		h.addDay("2024-01-03", map[string]float64{"SHORT": -40, cashID: 150})
+		short := itemsByTicker(holdingsImpact(h.open(), 10)[0])["SHORT"]
+		Expect(short.HoldingReturn).To(BeZero())
+		Expect(short.Contribution).To(BeNumerically("~", 0.1, 1e-9))
 	})
 
 	It("is not distorted by trades in the security", func() {

@@ -244,9 +244,10 @@ func dailyPNL(timeline []timelineDay) []map[tickerKey]float64 {
 }
 
 // growthFactor is one day's own-return factor for a holding or selection:
-// 1 + pnl / prior market value, or 1 when nothing was held at the prior close.
+// 1 + pnl / prior market value, or 1 when the prior market value was not
+// positive (nothing held, or net short). The frontend applies the same rule.
 func growthFactor(pnl, priorMarketValue float64) float64 {
-	if priorMarketValue == 0 {
+	if priorMarketValue <= 0 {
 		return 1
 	}
 	return 1 + pnl/priorMarketValue

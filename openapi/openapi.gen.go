@@ -764,7 +764,7 @@ type HoldingsImpactItem struct {
 	Figi        *string `json:"figi,omitempty"`
 	HoldingDays int64   `json:"holdingDays"`
 
-	// HoldingReturn The security's own time-weighted return over the period, counting only days it was held.
+	// HoldingReturn The security's own time-weighted return over the period, counting only days that start with a positive market value.
 	HoldingReturn float64 `json:"holdingReturn"`
 	Ticker        string  `json:"ticker"`
 }
@@ -840,7 +840,7 @@ type PerformancePoint struct {
 	// RiskFreeRate Annualized risk-free rate at this date (e.g. 3-month T-Bill). Optional.
 	RiskFreeRate *float64 `json:"riskFreeRate,omitempty"`
 
-	// SelectedMarketValue Market value of the selected securities at the close. Each day's change in selectedValue divided by the prior day's selectedMarketValue is their own return for that day (0 when the prior value is 0). Present only when `securities` is set.
+	// SelectedMarketValue Market value of the selected securities at the close. Each day's change in selectedValue divided by the prior day's selectedMarketValue is their own return for that day (0 when the prior value is not positive). Present only when `securities` is set.
 	SelectedMarketValue *float64 `json:"selectedMarketValue,omitempty"`
 
 	// SelectedValue Portfolio starting value plus the cumulative profit of the selected securities. The change between two dates divided by portfolioValue on the first is their contribution to portfolio return. Present only when `securities` is set.
