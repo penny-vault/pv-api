@@ -264,7 +264,11 @@ var serverCmd = &cobra.Command{
 		// Load the NYSE trading calendar into pvbt's tradecron from the pv-data
 		// database. The scheduler (8 PM ET on trading days) and the alert
 		// cadence checks both depend on this; load it before anything can run.
-		holidayProvider, err := data.NewPVDataProvider(nil)
+		pvdataPool, err := openPVDataPool(ctx)
+		if err != nil {
+			log.Fatal().Err(err).Msg("open pv-data database")
+		}
+		holidayProvider, err := data.NewPVDataProvider(pvdataPool)
 		if err != nil {
 			log.Fatal().Err(err).Msg("market calendar: open pv-data provider")
 		}
@@ -443,7 +447,8 @@ var serverCmd = &cobra.Command{
 				Audience: conf.Auth.Audience,
 				Issuer:   conf.Auth.Issuer,
 			},
-			Pool: pool,
+			Pool:       pool,
+			PVDataPool: pvdataPool,
 			Registry: api.RegistryConfig{
 				GitHubToken:       conf.GitHub.Token,
 				SyncInterval:      conf.Strategy.RegistrySyncInterval,

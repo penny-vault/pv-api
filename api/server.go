@@ -57,6 +57,7 @@ type Config struct {
 	Auth              AuthConfig
 	Registry          RegistryConfig
 	Pool              *pgxpool.Pool        // optional: if set, real handlers mount; otherwise stubs
+	PVDataPool        *pgxpool.Pool        // optional: pv-data database; if nil, /security returns 501
 	Dispatcher        portfolio.Dispatcher // optional: if nil, /runs POST returns 501
 	SnapshotOpener    portfolio.SnapshotOpener
 	SnapshotsDir      string // optional: enables snapshot dir cleanup on portfolio delete
@@ -118,6 +119,12 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 		return nil, fmt.Errorf("build auth middleware: %w", err)
 	}
 	protected := app.Group("/api/v3", auth)
+
+	var securitySearcher SecuritySearcher
+	if conf.PVDataPool != nil {
+		securitySearcher = PVDataSecurities{Pool: conf.PVDataPool}
+	}
+	RegisterSecurityRoutes(protected, securitySearcher)
 
 	if conf.Pool != nil {
 		portfolioStore := portfolio.NewPoolStore(conf.Pool)
