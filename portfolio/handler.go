@@ -751,8 +751,12 @@ func consecutiveFailedRuns(runs []Run) int {
 // GET /portfolios/{slug}/drawdowns
 func (h *Handler) Drawdowns(c fiber.Ctx) error {
 	securities := parseSecurities(string([]byte(c.Query("securities"))))
+	measure := openapi.DrawdownMeasure(string([]byte(c.Query("measure", string(openapi.DrawdownMeasureReturn)))))
+	if !measure.Valid() {
+		return writeProblem(c, fiber.StatusUnprocessableEntity, "Unprocessable Entity", "measure must be return or contribution")
+	}
 	return h.readSnapshot(c, func(r SnapshotReader) (any, error) {
-		resp, err := r.Drawdowns(c.Context(), securities)
+		resp, err := r.Drawdowns(c.Context(), securities, measure)
 		if errors.Is(err, ErrSnapshotNotFound) {
 			return nil, errNotFoundSentinel
 		}

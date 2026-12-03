@@ -478,11 +478,22 @@ paths:
       operationId: getPortfolioDrawdowns
       summary: Drawdown list ordered by depth (deepest first)
       description: |
-        With `securities`, drawdowns are detected on the filtered
-        portfolioValue series that `/performance` returns for the same ids.
+        Drawdowns of the portfolio, or of the selected securities when
+        `securities` is set.
       parameters:
         - $ref: '#/components/parameters/PortfolioSlug'
         - $ref: '#/components/parameters/SecuritiesFilter'
+        - name: measure
+          in: query
+          required: false
+          description: >
+            What to measure for the selected securities. `return` reports
+            drawdowns of their own time-weighted return. `contribution` reports
+            declines in their cumulative profit as a fraction of portfolio
+            value at the peak. Ignored without `securities`; an unknown value
+            responds 422.
+          schema:
+            $ref: '#/components/schemas/DrawdownMeasure'
       responses:
         '200':
           description: Drawdowns
@@ -794,11 +805,15 @@ paths:
         - name: top
           in: query
           required: false
-          description: Maximum number of named holdings per period (remaining folded into `rest`). Values outside [1, 50] are clamped silently.
+          description: Maximum number of named holdings per period (remaining folded into `rest`), or `all` to name every holding. Numbers outside [1, 50] are clamped silently.
           schema:
-            type: integer
-            minimum: 1
-            maximum: 50
+            oneOf:
+              - type: integer
+                minimum: 1
+                maximum: 50
+              - type: string
+                enum: [all]
+                x-enum-varnames: [HoldingsImpactTopAll]
             default: 10
       responses:
         '200':
@@ -823,12 +838,12 @@ paths:
       summary: Every security the portfolio has held
       description: |
         Lists every security that appears in the portfolio's daily positions
-        on any day, plus the `$CASH` bucket, with each security's compounded
-        contribution to portfolio return per period. Ordered by holdingDays
+        on any day, plus the `$CASH` bucket. Ordered by holdingDays
         (descending), then avgWeightHeld (descending), then ticker. The full
         list is returned. Each `id` is the value accepted by the `securities`
-        filter on `/performance` and `/drawdowns`. Responds 404 when the
-        snapshot has no daily positions.
+        filter on `/performance` and `/drawdowns`. Per-period figures are at
+        `/portfolios/{slug}/holdings-impact`. Responds 404 when the snapshot
+        has no daily positions.
       parameters:
         - $ref: '#/components/parameters/PortfolioSlug'
       responses:
@@ -1110,10 +1125,11 @@ components:
       required: false
       description: >
         Comma-separated security ids (composite FIGI, or "$CASH") from
-        `/portfolios/{slug}/securities`. When present, portfolioValue becomes
-        the compounded daily contribution of these securities to portfolio
-        return. Duplicate ids are ignored; an id the portfolio never held
-        responds 422. Omitted or empty means unfiltered.
+        `/portfolios/{slug}/securities`. On `/performance`, adds selectedValue
+        (starting value plus the selected securities' cumulative profit) and
+        selectedMarketValue (their market value) to each point. Duplicate ids
+        are ignored; an id the portfolio never held responds 422. Omitted or
+        empty means unfiltered.
       schema:
         type: string
 
@@ -1382,6 +1398,12 @@ components:
           format: double
           nullable: true
 
+    DrawdownMeasure:
+      type: string
+      enum: [return, contribution]
+      x-enum-varnames: [DrawdownMeasureReturn, DrawdownMeasureContribution]
+      default: return
+
     Drawdown:
       type: object
       required: [start, trough, depth]
@@ -1624,6 +1646,24 @@ components:
           type: number
           format: double
           description: Annualized risk-free rate at this date (e.g. 3-month T-Bill). Optional.
+        selectedValue:
+          type: number
+          format: double
+          nullable: true
+          description: >
+            Portfolio starting value plus the cumulative profit of the selected
+            securities. The change between two dates divided by portfolioValue
+            on the first is their contribution to portfolio return. Present
+            only when `securities` is set.
+        selectedMarketValue:
+          type: number
+          format: double
+          nullable: true
+          description: >
+            Market value of the selected securities at the close. Each day's
+            change in selectedValue divided by the prior day's
+            selectedMarketValue is their own return for that day (0 when the
+            prior value is 0). Present only when `securities` is set.
 
     Transaction:
       type: object
@@ -1831,6 +1871,10 @@ components:
         startDate:
           type: string
           format: date
+          description: >
+            The close the period is measured from. For ytd, the last day of the
+            prior calendar year; for 1y/3y/5y, the last day on or before the end
+            date minus N years; otherwise the first day with positive equity.
         endDate:
           type: string
           format: date
@@ -1860,56 +1904,14 @@ components:
         asOf:
           type: string
           format: date
-        periods:
-          type: array
-          description: Periods that apply to this portfolio's history, in the order inception, 5y, 3y, 1y, ytd.
-          items:
-            $ref: '#/components/schemas/PortfolioSecurityPeriod'
         securities:
           type: array
           items:
             $ref: '#/components/schemas/PortfolioSecurity'
 
-    PortfolioSecurityPeriod:
-      type: object
-      required: [period, label, startDate, endDate, portfolioReturn, interaction]
-      properties:
-        period:
-          type: string
-          enum: [inception, 5y, 3y, 1y, ytd]
-        label:
-          type: string
-        startDate:
-          type: string
-          format: date
-          description: >
-            Base point of the period: the first day with positive equity for
-            inception; the last day of the prior calendar year for ytd (or the
-            first day with positive equity if the portfolio started this year);
-            the last day on or before the end date minus N years for 1y/3y/5y.
-        endDate:
-          type: string
-          format: date
-          description: End point of the period (the last day of history).
-        portfolioReturn:
-          type: number
-          format: double
-          description: >
-            Compounded return of all securities over the period. Equals the
-            change in portfolio equity when there are no external flows in the
-            period.
-        interaction:
-          type: number
-          format: double
-          description: >
-            portfolioReturn minus the sum of every security's contribution for
-            this period. Daily contributions compound, so per-security period
-            returns do not add up exactly to the total; this is the remainder,
-            which lets the contributions reconcile to portfolioReturn.
-
     PortfolioSecurity:
       type: object
-      required: [id, ticker, holdingDays, avgWeightHeld, firstHeld, lastHeld, contribution]
+      required: [id, ticker, holdingDays, avgWeightHeld, firstHeld, lastHeld]
       properties:
         id:
           type: string
@@ -1933,20 +1935,10 @@ components:
         lastHeld:
           type: string
           format: date
-        contribution:
-          type: object
-          description: >
-            This security's compounded contribution to portfolio return over
-            each period, keyed by period id, with one key per entry in
-            `periods`. Matches the same window read from `/performance` filtered
-            to this security. 0 when the security was not held in the period.
-          additionalProperties:
-            type: number
-            format: double
 
     HoldingsImpactItem:
       type: object
-      required: [ticker, contribution, avgWeight, holdingDays]
+      required: [ticker, contribution, holdingReturn, avgWeight, holdingDays]
       properties:
         ticker:
           type: string
@@ -1957,6 +1949,11 @@ components:
         contribution:
           type: number
           format: double
+          description: The security's profit over the period divided by portfolio value at startDate.
+        holdingReturn:
+          type: number
+          format: double
+          description: The security's own time-weighted return over the period, counting only days it was held.
         avgWeight:
           type: number
           format: double

@@ -4,6 +4,7 @@
 package openapi
 
 import (
+	"encoding/json"
 	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -31,6 +32,24 @@ func (e AlertFrequency) Valid() bool {
 	case AlertFrequencyScheduledRun:
 		return true
 	case AlertFrequencyWeekly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DrawdownMeasure.
+const (
+	DrawdownMeasureContribution DrawdownMeasure = "contribution"
+	DrawdownMeasureReturn       DrawdownMeasure = "return"
+)
+
+// Valid indicates whether the value is a known member of the DrawdownMeasure enum.
+func (e DrawdownMeasure) Valid() bool {
+	switch e {
+	case DrawdownMeasureContribution:
+		return true
+	case DrawdownMeasureReturn:
 		return true
 	default:
 		return false
@@ -97,33 +116,6 @@ func (e PortfolioPerformanceResolution) Valid() bool {
 	case PortfolioPerformanceResolutionMonthly:
 		return true
 	case PortfolioPerformanceResolutionWeekly:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PortfolioSecurityPeriodPeriod.
-const (
-	PortfolioSecurityPeriodPeriodInception PortfolioSecurityPeriodPeriod = "inception"
-	PortfolioSecurityPeriodPeriodN1y       PortfolioSecurityPeriodPeriod = "1y"
-	PortfolioSecurityPeriodPeriodN3y       PortfolioSecurityPeriodPeriod = "3y"
-	PortfolioSecurityPeriodPeriodN5y       PortfolioSecurityPeriodPeriod = "5y"
-	PortfolioSecurityPeriodPeriodYtd       PortfolioSecurityPeriodPeriod = "ytd"
-)
-
-// Valid indicates whether the value is a known member of the PortfolioSecurityPeriodPeriod enum.
-func (e PortfolioSecurityPeriodPeriod) Valid() bool {
-	switch e {
-	case PortfolioSecurityPeriodPeriodInception:
-		return true
-	case PortfolioSecurityPeriodPeriodN1y:
-		return true
-	case PortfolioSecurityPeriodPeriodN3y:
-		return true
-	case PortfolioSecurityPeriodPeriodN5y:
-		return true
-	case PortfolioSecurityPeriodPeriodYtd:
 		return true
 	default:
 		return false
@@ -280,36 +272,51 @@ func (e TransactionType) Valid() bool {
 	}
 }
 
+// Defines values for GetPortfolioHoldingsImpactParamsTop1.
+const (
+	HoldingsImpactTopAll GetPortfolioHoldingsImpactParamsTop1 = "all"
+)
+
+// Valid indicates whether the value is a known member of the GetPortfolioHoldingsImpactParamsTop1 enum.
+func (e GetPortfolioHoldingsImpactParamsTop1) Valid() bool {
+	switch e {
+	case HoldingsImpactTopAll:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetPortfolioMetricsParamsWindow.
 const (
-	Mtd            GetPortfolioMetricsParamsWindow = "mtd"
-	N10yr          GetPortfolioMetricsParamsWindow = "10yr"
-	N1yr           GetPortfolioMetricsParamsWindow = "1yr"
-	N3yr           GetPortfolioMetricsParamsWindow = "3yr"
-	N5yr           GetPortfolioMetricsParamsWindow = "5yr"
-	SinceInception GetPortfolioMetricsParamsWindow = "since_inception"
-	Wtd            GetPortfolioMetricsParamsWindow = "wtd"
-	Ytd            GetPortfolioMetricsParamsWindow = "ytd"
+	GetPortfolioMetricsParamsWindowMtd            GetPortfolioMetricsParamsWindow = "mtd"
+	GetPortfolioMetricsParamsWindowN10yr          GetPortfolioMetricsParamsWindow = "10yr"
+	GetPortfolioMetricsParamsWindowN1yr           GetPortfolioMetricsParamsWindow = "1yr"
+	GetPortfolioMetricsParamsWindowN3yr           GetPortfolioMetricsParamsWindow = "3yr"
+	GetPortfolioMetricsParamsWindowN5yr           GetPortfolioMetricsParamsWindow = "5yr"
+	GetPortfolioMetricsParamsWindowSinceInception GetPortfolioMetricsParamsWindow = "since_inception"
+	GetPortfolioMetricsParamsWindowWtd            GetPortfolioMetricsParamsWindow = "wtd"
+	GetPortfolioMetricsParamsWindowYtd            GetPortfolioMetricsParamsWindow = "ytd"
 )
 
 // Valid indicates whether the value is a known member of the GetPortfolioMetricsParamsWindow enum.
 func (e GetPortfolioMetricsParamsWindow) Valid() bool {
 	switch e {
-	case Mtd:
+	case GetPortfolioMetricsParamsWindowMtd:
 		return true
-	case N10yr:
+	case GetPortfolioMetricsParamsWindowN10yr:
 		return true
-	case N1yr:
+	case GetPortfolioMetricsParamsWindowN1yr:
 		return true
-	case N3yr:
+	case GetPortfolioMetricsParamsWindowN3yr:
 		return true
-	case N5yr:
+	case GetPortfolioMetricsParamsWindowN5yr:
 		return true
-	case SinceInception:
+	case GetPortfolioMetricsParamsWindowSinceInception:
 		return true
-	case Wtd:
+	case GetPortfolioMetricsParamsWindowWtd:
 		return true
-	case Ytd:
+	case GetPortfolioMetricsParamsWindowYtd:
 		return true
 	default:
 		return false
@@ -689,6 +696,9 @@ type Drawdown struct {
 	Trough openapi_types.Date `json:"trough"`
 }
 
+// DrawdownMeasure defines model for DrawdownMeasure.
+type DrawdownMeasure string
+
 // EmailSummaryRequest defines model for EmailSummaryRequest.
 type EmailSummaryRequest struct {
 	Recipient openapi_types.Email `json:"recipient"`
@@ -745,13 +755,18 @@ type HoldingsHistoryResponse struct {
 
 // HoldingsImpactItem defines model for HoldingsImpactItem.
 type HoldingsImpactItem struct {
-	AvgWeight    float64 `json:"avgWeight"`
+	AvgWeight float64 `json:"avgWeight"`
+
+	// Contribution The security's profit over the period divided by portfolio value at startDate.
 	Contribution float64 `json:"contribution"`
 
 	// Figi Composite FIGI. Empty string for synthetic tickers like $CASH.
 	Figi        *string `json:"figi,omitempty"`
 	HoldingDays int64   `json:"holdingDays"`
-	Ticker      string  `json:"ticker"`
+
+	// HoldingReturn The security's own time-weighted return over the period, counting only days it was held.
+	HoldingReturn float64 `json:"holdingReturn"`
+	Ticker        string  `json:"ticker"`
 }
 
 // HoldingsImpactPeriod defines model for HoldingsImpactPeriod.
@@ -763,8 +778,10 @@ type HoldingsImpactPeriod struct {
 	Label            string                     `json:"label"`
 	Period           HoldingsImpactPeriodPeriod `json:"period"`
 	Rest             HoldingsImpactRest         `json:"rest"`
-	StartDate        openapi_types.Date         `json:"startDate"`
-	Years            float64                    `json:"years"`
+
+	// StartDate The close the period is measured from. For ytd, the last day of the prior calendar year; for 1y/3y/5y, the last day on or before the end date minus N years; otherwise the first day with positive equity.
+	StartDate openapi_types.Date `json:"startDate"`
+	Years     float64            `json:"years"`
 }
 
 // HoldingsImpactPeriodPeriod defines model for HoldingsImpactPeriod.Period.
@@ -822,6 +839,12 @@ type PerformancePoint struct {
 
 	// RiskFreeRate Annualized risk-free rate at this date (e.g. 3-month T-Bill). Optional.
 	RiskFreeRate *float64 `json:"riskFreeRate,omitempty"`
+
+	// SelectedMarketValue Market value of the selected securities at the close. Each day's change in selectedValue divided by the prior day's selectedMarketValue is their own return for that day (0 when the prior value is 0). Present only when `securities` is set.
+	SelectedMarketValue *float64 `json:"selectedMarketValue,omitempty"`
+
+	// SelectedValue Portfolio starting value plus the cumulative profit of the selected securities. The change between two dates divided by portfolioValue on the first is their contribution to portfolio return. Present only when `securities` is set.
+	SelectedValue *float64 `json:"selectedValue,omitempty"`
 }
 
 // Portfolio Portfolio configuration. Derived backtest output lives on separate endpoints.
@@ -1087,23 +1110,17 @@ type PortfolioPerformanceResolution string
 
 // PortfolioSecuritiesResponse defines model for PortfolioSecuritiesResponse.
 type PortfolioSecuritiesResponse struct {
-	AsOf openapi_types.Date `json:"asOf"`
-
-	// Periods Periods that apply to this portfolio's history, in the order inception, 5y, 3y, 1y, ytd.
-	Periods       *[]PortfolioSecurityPeriod `json:"periods,omitempty"`
-	PortfolioSlug string                     `json:"portfolioSlug"`
-	Securities    []PortfolioSecurity        `json:"securities"`
+	AsOf          openapi_types.Date  `json:"asOf"`
+	PortfolioSlug string              `json:"portfolioSlug"`
+	Securities    []PortfolioSecurity `json:"securities"`
 }
 
 // PortfolioSecurity defines model for PortfolioSecurity.
 type PortfolioSecurity struct {
 	// AvgWeightHeld Mean of market value / portfolio equity over the days the security was held (days with positive equity only).
-	AvgWeightHeld float64 `json:"avgWeightHeld"`
-
-	// Contribution This security's compounded contribution to portfolio return over each period, keyed by period id, with one key per entry in `periods`. Matches the same window read from `/performance` filtered to this security. 0 when the security was not held in the period.
-	Contribution map[string]float64 `json:"contribution"`
-	Figi         *string            `json:"figi,omitempty"`
-	FirstHeld    openapi_types.Date `json:"firstHeld"`
+	AvgWeightHeld float64            `json:"avgWeightHeld"`
+	Figi          *string            `json:"figi,omitempty"`
+	FirstHeld     openapi_types.Date `json:"firstHeld"`
 
 	// HoldingDays Days with non-zero market value or quantity.
 	HoldingDays int64 `json:"holdingDays"`
@@ -1113,26 +1130,6 @@ type PortfolioSecurity struct {
 	LastHeld openapi_types.Date `json:"lastHeld"`
 	Ticker   string             `json:"ticker"`
 }
-
-// PortfolioSecurityPeriod defines model for PortfolioSecurityPeriod.
-type PortfolioSecurityPeriod struct {
-	// EndDate End point of the period (the last day of history).
-	EndDate openapi_types.Date `json:"endDate"`
-
-	// Interaction portfolioReturn minus the sum of every security's contribution for this period. Daily contributions compound, so per-security period returns do not add up exactly to the total; this is the remainder, which lets the contributions reconcile to portfolioReturn.
-	Interaction float64                       `json:"interaction"`
-	Label       string                        `json:"label"`
-	Period      PortfolioSecurityPeriodPeriod `json:"period"`
-
-	// PortfolioReturn Compounded return of all securities over the period. Equals the change in portfolio equity when there are no external flows in the period.
-	PortfolioReturn float64 `json:"portfolioReturn"`
-
-	// StartDate Base point of the period: the first day with positive equity for inception; the last day of the prior calendar year for ytd (or the first day with positive equity if the portfolio started this year); the last day on or before the end date minus N years for 1y/3y/5y.
-	StartDate openapi_types.Date `json:"startDate"`
-}
-
-// PortfolioSecurityPeriodPeriod defines model for PortfolioSecurityPeriod.Period.
-type PortfolioSecurityPeriodPeriod string
 
 // PortfolioStatistic defines model for PortfolioStatistic.
 type PortfolioStatistic struct {
@@ -1442,15 +1439,26 @@ type UnprocessableEntity = Problem
 
 // GetPortfolioDrawdownsParams defines parameters for GetPortfolioDrawdowns.
 type GetPortfolioDrawdownsParams struct {
-	// Securities Comma-separated security ids (composite FIGI, or "$CASH") from `/portfolios/{slug}/securities`. When present, portfolioValue becomes the compounded daily contribution of these securities to portfolio return. Duplicate ids are ignored; an id the portfolio never held responds 422. Omitted or empty means unfiltered.
+	// Securities Comma-separated security ids (composite FIGI, or "$CASH") from `/portfolios/{slug}/securities`. On `/performance`, adds selectedValue (starting value plus the selected securities' cumulative profit) and selectedMarketValue (their market value) to each point. Duplicate ids are ignored; an id the portfolio never held responds 422. Omitted or empty means unfiltered.
 	Securities *SecuritiesFilter `form:"securities,omitempty" json:"securities,omitempty"`
+
+	// Measure What to measure for the selected securities. `return` reports drawdowns of their own time-weighted return. `contribution` reports declines in their cumulative profit as a fraction of portfolio value at the peak. Ignored without `securities`; an unknown value responds 422.
+	Measure *DrawdownMeasure `form:"measure,omitempty" json:"measure,omitempty"`
 }
 
 // GetPortfolioHoldingsImpactParams defines parameters for GetPortfolioHoldingsImpact.
 type GetPortfolioHoldingsImpactParams struct {
-	// Top Maximum number of named holdings per period (remaining folded into `rest`). Values outside [1, 50] are clamped silently.
-	Top *int `form:"top,omitempty" json:"top,omitempty"`
+	// Top Maximum number of named holdings per period (remaining folded into `rest`), or `all` to name every holding. Numbers outside [1, 50] are clamped silently.
+	Top *struct {
+		union json.RawMessage
+	} `form:"top,omitempty" json:"top,omitempty"`
 }
+
+// GetPortfolioHoldingsImpactParamsTop0 defines parameters for GetPortfolioHoldingsImpact.
+type GetPortfolioHoldingsImpactParamsTop0 = int
+
+// GetPortfolioHoldingsImpactParamsTop1 defines parameters for GetPortfolioHoldingsImpact.
+type GetPortfolioHoldingsImpactParamsTop1 string
 
 // GetPortfolioHoldingsHistoryParams defines parameters for GetPortfolioHoldingsHistory.
 type GetPortfolioHoldingsHistoryParams struct {
@@ -1487,7 +1495,7 @@ type GetPortfolioPerformanceParams struct {
 	// Resolution Downsample target. `daily` (default) or `weekly`/`monthly` for coarser series.
 	Resolution *GetPortfolioPerformanceParamsResolution `form:"resolution,omitempty" json:"resolution,omitempty"`
 
-	// Securities Comma-separated security ids (composite FIGI, or "$CASH") from `/portfolios/{slug}/securities`. When present, portfolioValue becomes the compounded daily contribution of these securities to portfolio return. Duplicate ids are ignored; an id the portfolio never held responds 422. Omitted or empty means unfiltered.
+	// Securities Comma-separated security ids (composite FIGI, or "$CASH") from `/portfolios/{slug}/securities`. On `/performance`, adds selectedValue (starting value plus the selected securities' cumulative profit) and selectedMarketValue (their market value) to each point. Duplicate ids are ignored; an id the portfolio never held responds 422. Omitted or empty means unfiltered.
 	Securities *SecuritiesFilter `form:"securities,omitempty" json:"securities,omitempty"`
 }
 

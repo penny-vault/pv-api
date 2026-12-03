@@ -756,7 +756,7 @@ type fakeSnapshotReader struct {
 	metrics          *openapi.PortfolioMetrics
 	prediction       *openapi.PredictionResponse
 	holdingsImpactFn func(ctx context.Context, slug string, topN int) (*openapi.HoldingsImpactResponse, error)
-	drawdownsFn      func(ctx context.Context, securities []string) ([]openapi.Drawdown, error)
+	drawdownsFn      func(ctx context.Context, securities []string, measure openapi.DrawdownMeasure) ([]openapi.Drawdown, error)
 	performanceFn    func(ctx context.Context, slug string, from, to *time.Time, securities []string) (*openapi.PortfolioPerformance, error)
 	securitiesFn     func(ctx context.Context, slug string) (*openapi.PortfolioSecuritiesResponse, error)
 }
@@ -765,9 +765,9 @@ func (f *fakeSnapshotReader) Close() error { return nil }
 func (f *fakeSnapshotReader) Summary(_ context.Context) (*openapi.PortfolioSummary, error) {
 	return f.summary, nil
 }
-func (f *fakeSnapshotReader) Drawdowns(ctx context.Context, securities []string) ([]openapi.Drawdown, error) {
+func (f *fakeSnapshotReader) Drawdowns(ctx context.Context, securities []string, measure openapi.DrawdownMeasure) ([]openapi.Drawdown, error) {
 	if f.drawdownsFn != nil {
-		return f.drawdownsFn(ctx, securities)
+		return f.drawdownsFn(ctx, securities, measure)
 	}
 	return nil, nil
 }

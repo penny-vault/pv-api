@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/penny-vault/pv-api/openapi"
 	"github.com/penny-vault/pv-api/snapshot"
 )
 
@@ -33,7 +34,7 @@ var _ = Describe("Drawdowns", func() {
 		Expect(err).NotTo(HaveOccurred())
 		defer r.Close()
 
-		dds, err := r.Drawdowns(context.Background(), nil)
+		dds, err := r.Drawdowns(context.Background(), nil, openapi.DrawdownMeasureReturn)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(dds).To(HaveLen(1))
 		Expect(dds[0].Start.Format("2006-01-02")).To(Equal("2024-01-03"))

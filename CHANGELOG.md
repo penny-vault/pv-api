@@ -9,14 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `GET /portfolios/{slug}/securities` lists every security a portfolio has
-  held, with holding days, average weight while held, first/last held
-  dates, and each security's contribution to portfolio return over the
-  inception, 5y, 3y, 1y and ytd periods.
+  held, with holding days, average weight while held, and first/last held
+  dates.
 - `GET /portfolios/{slug}/performance` and `GET /portfolios/{slug}/drawdowns`
-  accept a `securities` filter that shows the compounded contribution of the
-  chosen securities to portfolio return.
+  accept a `securities` filter that shows the chosen securities' own return or
+  their contribution to portfolio return.
+- `GET /portfolios/{slug}/holdings-impact` reports each holding's own return,
+  and lists every holding with `top=all`.
 
 ### Fixed
+- Holdings impact credits profit to the right holdings; purchases were counted
+  as gains.
+- Holdings impact periods include their first trading day.
 - Portfolios can be created with an `initialCash` amount, and their backtests
   start with it instead of always starting with $100,000.
 

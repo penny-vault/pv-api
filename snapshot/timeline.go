@@ -80,7 +80,7 @@ func (r *Reader) loadTimeline(ctx context.Context) ([]timelineDay, error) {
 		// surface as a 404 rather than computing on missing data.
 		return nil, ErrNotFound
 	}
-	if err := r.mergeTimelineTransactions(ctx, byDate); err != nil {
+	if err := r.mergeTimelineTransactions(ctx, byDate, order); err != nil {
 		return nil, err
 	}
 	out := make([]timelineDay, 0, len(order))
@@ -157,8 +157,11 @@ func (r *Reader) mergeTimelinePositions(ctx context.Context, byDate map[string]*
 }
 
 // mergeTimelineTransactions attributes each transaction's cash-flow effects
-// to the appropriate ticker and the $CASH bucket on its date.
-func (r *Reader) mergeTimelineTransactions(ctx context.Context, byDate map[string]*timelineDay) error {
+// to the appropriate ticker and the $CASH bucket. A transaction dated on a day
+// with no equity row (pvbt liquidates delisted holdings on such days) counts
+// on the next day that has one, which is where positions first reflect it.
+// order holds the keys of byDate, ascending.
+func (r *Reader) mergeTimelineTransactions(ctx context.Context, byDate map[string]*timelineDay, order []string) error {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT date, type, ticker, figi, amount FROM transactions ORDER BY date ASC, rowid ASC`)
 	if err != nil {
@@ -171,11 +174,11 @@ func (r *Reader) mergeTimelineTransactions(ctx context.Context, byDate map[strin
 		if err := rows.Scan(&ds, &typeStr, &ticker, &figi, &amount); err != nil {
 			return fmt.Errorf("timeline transactions scan: %w", err)
 		}
-		day, ok := byDate[ds]
-		if !ok {
+		dayIdx, _ := slices.BinarySearch(order, ds)
+		if dayIdx == len(order) {
 			continue
 		}
-		applyTxFlow(day, typeStr, ticker, figi, amount)
+		applyTxFlow(byDate[order[dayIdx]], typeStr, ticker, figi, amount)
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("timeline transactions iterate: %w", err)
@@ -184,29 +187,19 @@ func (r *Reader) mergeTimelineTransactions(ctx context.Context, byDate map[strin
 }
 
 // applyTxFlow attributes a transaction's amount to the relevant flow buckets.
-// The sign convention is: flow counts as money moving *into* an asset bucket
-// from external (non-asset) sources. pnl = (mv1 - mv0) - flowSum subtracts
+// amount is the transaction's cash impact as pvbt records it: positive for
+// sells, dividends and deposits; negative for buys, fees and withdrawals.
+// A flow is money moving *into* a bucket. pnl = (mv1 - mv0) - flowSum subtracts
 // these out so the residual is pure price/yield P&L.
 func applyTxFlow(day *timelineDay, typeStr, ticker, figi string, amount float64) {
 	cashKey := tickerKey{ticker: cashTicker, figi: ""}
 	assetKey := tickerKey{ticker: ticker, figi: figi}
 	switch typeStr {
-	case "buy":
-		day.flows[assetKey] += amount
-		day.flows[cashKey] -= amount
-	case "sell":
+	case "buy", "sell", "dividend", "fee":
 		day.flows[assetKey] -= amount
 		day.flows[cashKey] += amount
-	case "dividend":
-		day.flows[assetKey] -= amount
+	case "deposit", txWithdrawal:
 		day.flows[cashKey] += amount
-	case "fee":
-		day.flows[assetKey] += amount
-		day.flows[cashKey] -= amount
-	case "deposit":
-		day.flows[cashKey] += amount
-	case txWithdrawal:
-		day.flows[cashKey] -= amount
 	case "interest", "journal":
 		// interest: organic cash P&L from idle balance; no flow attribution
 		// (counting it as a flow would subtract the interest from cash's P&L,
@@ -250,42 +243,58 @@ func dailyPNL(timeline []timelineDay) []map[tickerKey]float64 {
 	return out
 }
 
-// contributionCurve compounds the daily contribution of the selected
-// holdings to portfolio return into an equity curve:
-//
-//	r_S(t) = sum_{k in S} pnl_k(t) / V(t-1)   (0 when V(t-1) == 0)
-//	E_S(t0) = V(t0)
-//	E_S(t) = E_S(t-1) * (1 + r_S(t))
-//
-// t0 is the first day with V > 0; days before it carry E_S = V.
-func contributionCurve(timeline []timelineDay, selected map[tickerKey]struct{}) []perfPoint {
-	return compoundContribution(timeline, dailyPNL(timeline), selected)
+// growthFactor is one day's own-return factor for a holding or selection:
+// 1 + pnl / prior market value, or 1 when nothing was held at the prior close.
+func growthFactor(pnl, priorMarketValue float64) float64 {
+	if priorMarketValue == 0 {
+		return 1
+	}
+	return 1 + pnl/priorMarketValue
 }
 
-// compoundContribution is contributionCurve with the daily P&L supplied by
-// the caller, so callers building many curves compute it once.
-func compoundContribution(timeline []timelineDay, pnl []map[tickerKey]float64, selected map[tickerKey]struct{}) []perfPoint {
-	out := make([]perfPoint, len(timeline))
-	started := false
-	var equity float64
+// selectionDay describes a set of selected holdings at one day's close.
+type selectionDay struct {
+	date           time.Time
+	portfolioValue float64
+	// value is the portfolio's starting value plus the selection's cumulative
+	// profit. Its change from a to b over portfolioValue(a) is the selection's
+	// contribution to portfolio return.
+	value float64
+	// marketValue is what the selected holdings were worth.
+	marketValue float64
+	// returnIndex compounds the selection's own daily returns from 1.
+	returnIndex float64
+}
+
+// selectionSeries computes a selectionDay for every timeline day. Profit and
+// return accumulate from the first day with positive portfolio equity; days
+// before it carry value = portfolio equity and returnIndex = 1.
+func selectionSeries(timeline []timelineDay, selected map[tickerKey]struct{}) []selectionDay {
+	pnl := dailyPNL(timeline)
+	out := make([]selectionDay, len(timeline))
+	funded := false
+	returnIndex := 1.0
+	var value float64
 	for dayIdx, day := range timeline {
-		switch {
-		case !started && day.v > 0:
-			started = true
-			equity = day.v
-		case !started:
-			equity = day.v
-		default:
-			prevV := timeline[dayIdx-1].v
-			if prevV != 0 {
-				var selectedPNL float64
-				for k := range selected {
-					selectedPNL += pnl[dayIdx][k]
-				}
-				equity *= 1 + selectedPNL/prevV
-			}
+		var selectedPNL, marketValue float64
+		for k := range selected {
+			selectedPNL += pnl[dayIdx][k]
+			marketValue += day.positions[k].mv
 		}
-		out[dayIdx] = perfPoint{d: day.date, v: equity}
+		if funded {
+			value += selectedPNL
+			returnIndex *= growthFactor(selectedPNL, out[dayIdx-1].marketValue)
+		} else {
+			value = day.v
+			funded = day.v > 0
+		}
+		out[dayIdx] = selectionDay{
+			date:           day.date,
+			portfolioValue: day.v,
+			value:          value,
+			marketValue:    marketValue,
+			returnIndex:    returnIndex,
+		}
 	}
 	return out
 }
@@ -331,9 +340,9 @@ func resolveSecurities(timeline []timelineDay, securityIDs []string) (map[ticker
 	return selected, nil
 }
 
-// filteredCurve loads the timeline and returns the contribution curve for
-// the given security ids over the full history.
-func (r *Reader) filteredCurve(ctx context.Context, securityIDs []string) ([]perfPoint, error) {
+// loadSelection loads the timeline and returns the selection series for the
+// given security ids over the full history.
+func (r *Reader) loadSelection(ctx context.Context, securityIDs []string) ([]selectionDay, error) {
 	timeline, err := r.loadTimeline(ctx)
 	if err != nil {
 		return nil, err
@@ -342,5 +351,5 @@ func (r *Reader) filteredCurve(ctx context.Context, securityIDs []string) ([]per
 	if err != nil {
 		return nil, err
 	}
-	return contributionCurve(timeline, selected), nil
+	return selectionSeries(timeline, selected), nil
 }

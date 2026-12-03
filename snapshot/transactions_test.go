@@ -61,7 +61,7 @@ var _ = Describe("Transactions", func() {
 			Expect(buy.Date).To(Equal("2024-01-11"))
 			Expect(buy.Quantity).To(BeNumerically("==", 90))
 			Expect(buy.Price).To(BeNumerically("==", 110))
-			Expect(buy.Amount).To(BeNumerically("==", 9900))
+			Expect(buy.Amount).To(BeNumerically("==", -9900))
 		})
 
 		It("returns empty slice when no buy/sell transactions exist", func() {

@@ -18,6 +18,7 @@ package portfolio
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -42,12 +43,15 @@ func (e *UnknownSecuritiesError) Error() string {
 	return "unknown securities: " + strings.Join(e.IDs, ", ")
 }
 
+// AllHoldings is the topN that makes HoldingsImpact name every holding.
+const AllHoldings = math.MaxInt
+
 // SnapshotReader is the subset of snapshot.Reader that portfolio handlers
 // need. Redeclared here so handler tests can provide a fake without
 // linking snapshot's modernc-sqlite dependency.
 type SnapshotReader interface {
 	Summary(ctx context.Context) (*openapi.PortfolioSummary, error)
-	Drawdowns(ctx context.Context, securities []string) ([]openapi.Drawdown, error)
+	Drawdowns(ctx context.Context, securities []string, measure openapi.DrawdownMeasure) ([]openapi.Drawdown, error)
 	Statistics(ctx context.Context) ([]openapi.PortfolioStatistic, error)
 	TrailingReturns(ctx context.Context) ([]openapi.TrailingReturnRow, error)
 	CurrentHoldings(ctx context.Context) (*openapi.HoldingsResponse, error)

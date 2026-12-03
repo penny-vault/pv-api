@@ -49,23 +49,10 @@ func openFixture(stmts ...string) *snapshot.Reader {
 	return reader
 }
 
-func performanceValues(reader *snapshot.Reader, securities []string) []float64 {
+func performancePoints(reader *snapshot.Reader, securities ...string) []openapi.PerformancePoint {
 	perf, err := reader.Performance(context.Background(), "acme", nil, nil, securities)
 	Expect(err).NotTo(HaveOccurred())
-	values := make([]float64, len(perf.Points))
-	for i, point := range perf.Points {
-		values[i] = point.PortfolioValue
-	}
-	return values
-}
-
-// dailyReturns converts an equity series to per-day returns; entry 0 is 0.
-func dailyReturns(values []float64) []float64 {
-	returns := make([]float64, len(values))
-	for i := 1; i < len(values); i++ {
-		returns[i] = values[i]/values[i-1] - 1
-	}
-	return returns
+	return perf.Points
 }
 
 func findSecurity(resp *openapi.PortfolioSecuritiesResponse, id string) *openapi.PortfolioSecurity {
@@ -75,6 +62,26 @@ func findSecurity(resp *openapi.PortfolioSecuritiesResponse, id string) *openapi
 		}
 	}
 	return nil
+}
+
+// soldMidHistory sells all of VTI on 2024-01-05 and moves the proceeds to
+// $CASH, keeping portfolio equity unchanged.
+var soldMidHistory = []string{
+	`DELETE FROM positions_daily WHERE ticker='VTI' AND date IN ('2024-01-05','2024-01-08')`,
+	`UPDATE positions_daily SET market_value=102000, quantity=102000 WHERE ticker='$CASH' AND date='2024-01-05'`,
+	`UPDATE positions_daily SET market_value=103000, quantity=103000 WHERE ticker='$CASH' AND date='2024-01-08'`,
+	`INSERT INTO transactions VALUES (2, '2024-01-05', 'sell', 'VTI', 'BBG000BDTBL9', 100, 102, 10200, 0, 'exit')`,
+}
+
+// secondVTIListing buys $1000 of a second VTI listing (different FIGI) on
+// 2024-01-05, which gains $200 by 2024-01-08.
+var secondVTIListing = []string{
+	`INSERT INTO positions_daily VALUES ('2024-01-05','VTI','BBGOTHER0001',1000,10)`,
+	`INSERT INTO positions_daily VALUES ('2024-01-08','VTI','BBGOTHER0001',1200,10)`,
+	`UPDATE positions_daily SET market_value=90800, quantity=90800 WHERE ticker='$CASH' AND date='2024-01-05'`,
+	`UPDATE positions_daily SET market_value=91700, quantity=91700 WHERE ticker='$CASH' AND date='2024-01-08'`,
+	`UPDATE perf_data SET value=103200 WHERE metric='portfolio_value' AND date='2024-01-08'`,
+	`INSERT INTO transactions VALUES (2, '2024-01-05', 'buy', 'VTI', 'BBGOTHER0001', 10, 100, -1000, 0, 'second listing')`,
 }
 
 var _ = Describe("Reader.Securities", func() {
@@ -138,262 +145,64 @@ var _ = Describe("Reader.Securities", func() {
 	})
 })
 
-// moveDay re-dates every row of one fixture day.
-func moveDay(from, to string) []string {
-	return []string{
-		`UPDATE perf_data SET date='` + to + `' WHERE date='` + from + `'`,
-		`UPDATE positions_daily SET date='` + to + `' WHERE date='` + from + `'`,
-		`UPDATE transactions SET date='` + to + `' WHERE date='` + from + `'`,
-	}
-}
-
-func withRunStart(date string, stmts ...[]string) []string {
-	out := []string{`UPDATE metadata SET value='` + date + `T00:00:00-05:00' WHERE key='run.start'`}
-	for _, group := range stmts {
-		out = append(out, group...)
-	}
-	return out
-}
-
-// spansYearEnd moves the first two fixture days to 2023-12-28 and 2023-12-29
-// so the ytd base point (2023-12-29) differs from inception (2023-12-28).
-var spansYearEnd = withRunStart("2023-12-28", moveDay("2024-01-02", "2023-12-28"), moveDay("2024-01-03", "2023-12-29"))
-
-// startsMid2022 moves the first fixture day to 2022-06-01, giving about 19
-// months of history: long enough for 1y, too short for 3y and 5y.
-var startsMid2022 = withRunStart("2022-06-01", moveDay("2024-01-02", "2022-06-01"))
-
-// valueOn returns the portfolioValue on date from a performance response.
-func valueOn(perf *openapi.PortfolioPerformance, date time.Time) float64 {
-	for _, point := range perf.Points {
-		if point.Date.Equal(date) {
-			return point.PortfolioValue
+var _ = Describe("Security-filtered Performance", func() {
+	It("omits the selected fields when no securities are given", func() {
+		for _, point := range performancePoints(openFixture()) {
+			Expect(point.SelectedValue).To(BeNil())
+			Expect(point.SelectedMarketValue).To(BeNil())
 		}
-	}
-	Fail("no performance point on " + date.Format("2006-01-02"))
-	return 0
-}
+	})
 
-func periodIDs(resp *openapi.PortfolioSecuritiesResponse) []string {
-	ids := make([]string, 0, len(*resp.Periods))
-	for _, period := range *resp.Periods {
-		ids = append(ids, string(period.Period))
-	}
-	return ids
-}
-
-var _ = Describe("Reader.Securities periods and contributions", func() {
-	DescribeTable("matches each period's contribution to the filtered performance series",
-		func(stmts []string) {
-			reader := openFixture(stmts...)
-			resp, err := reader.Securities(context.Background(), "acme")
-			Expect(err).NotTo(HaveOccurred())
-			Expect(*resp.Periods).NotTo(BeEmpty())
-			for _, security := range resp.Securities {
-				perf, err := reader.Performance(context.Background(), "acme", nil, nil, []string{security.Id})
-				Expect(err).NotTo(HaveOccurred())
-				Expect(security.Contribution).To(HaveLen(len(*resp.Periods)))
-				for _, period := range *resp.Periods {
-					expected := valueOn(perf, period.EndDate.Time)/valueOn(perf, period.StartDate.Time) - 1
-					Expect(security.Contribution[string(period.Period)]).To(BeNumerically("~", expected, 1e-6),
-						"security %s period %s", security.Id, period.Period)
-				}
-			}
-		},
-		Entry("standard fixture", []string(nil)),
-		Entry("position sold mid-history", soldMidHistory),
-		Entry("two listings of one ticker", secondVTIListing),
-		Entry("history spanning a year end", spansYearEnd),
-		Entry("history longer than one year", startsMid2022),
-	)
-
-	DescribeTable("reconciles contributions plus interaction to portfolioReturn",
-		func(stmts []string) {
-			reader := openFixture(stmts...)
-			resp, err := reader.Securities(context.Background(), "acme")
-			Expect(err).NotTo(HaveOccurred())
-			for _, period := range *resp.Periods {
-				sum := period.Interaction
-				for _, security := range resp.Securities {
-					sum += security.Contribution[string(period.Period)]
-				}
-				Expect(sum).To(BeNumerically("~", period.PortfolioReturn, 1e-9), "period %s", period.Period)
-			}
-		},
-		Entry("standard fixture", []string(nil)),
-		Entry("two listings of one ticker", secondVTIListing),
-		Entry("history longer than one year", startsMid2022),
-	)
-
-	It("reports the portfolio's equity return when there are no external flows", func() {
+	It("leaves portfolioValue and benchmarkValue unchanged by the filter", func() {
 		reader := openFixture()
-		resp, err := reader.Securities(context.Background(), "acme")
-		Expect(err).NotTo(HaveOccurred())
-		Expect(periodIDs(resp)).To(Equal([]string{"inception", "ytd"}))
-		inception := (*resp.Periods)[0]
-		Expect(inception.Label).To(Equal("Since inception"))
-		Expect(inception.StartDate.Format("2006-01-02")).To(Equal("2024-01-02"))
-		Expect(inception.EndDate.Format("2006-01-02")).To(Equal("2024-01-08"))
-		Expect(inception.PortfolioReturn).To(BeNumerically("~", 0.03, 1e-9))
-	})
-
-	It("bases ytd on the prior year end, matching the frontend's annual return", func() {
-		reader := openFixture(spansYearEnd...)
-		resp, err := reader.Securities(context.Background(), "acme")
-		Expect(err).NotTo(HaveOccurred())
-		Expect(periodIDs(resp)).To(Equal([]string{"inception", "ytd"}))
-		inception, ytd := (*resp.Periods)[0], (*resp.Periods)[1]
-		Expect(inception.StartDate.Format("2006-01-02")).To(Equal("2023-12-28"))
-		Expect(ytd.StartDate.Format("2006-01-02")).To(Equal("2023-12-29"))
-
-		vti := findSecurity(resp, vtiFIGI)
-		Expect(vti).NotTo(BeNil())
-		perf, err := reader.Performance(context.Background(), "acme", nil, nil, []string{vtiFIGI})
-		Expect(err).NotTo(HaveOccurred())
-		var priorYearEnd, latest float64
-		for _, point := range perf.Points {
-			if point.Date.Year() == 2023 {
-				priorYearEnd = point.PortfolioValue
-			}
-			latest = point.PortfolioValue
-		}
-		Expect(vti.Contribution["ytd"]).To(BeNumerically("~", latest/priorYearEnd-1, 1e-6))
-		Expect(vti.Contribution["ytd"]).NotTo(BeNumerically("~", vti.Contribution["inception"], 1e-6))
-	})
-
-	It("omits 3y and 5y for a portfolio younger than three years", func() {
-		reader := openFixture(startsMid2022...)
-		resp, err := reader.Securities(context.Background(), "acme")
-		Expect(err).NotTo(HaveOccurred())
-		Expect(periodIDs(resp)).To(Equal([]string{"inception", "1y", "ytd"}))
-		oneYear := (*resp.Periods)[1]
-		Expect(oneYear.Label).To(Equal("Last 1 year"))
-		// Last day on or before 2023-01-08 is the first day, 2022-06-01.
-		Expect(oneYear.StartDate.Format("2006-01-02")).To(Equal("2022-06-01"))
-		for _, security := range resp.Securities {
-			Expect(security.Contribution).To(HaveKey("1y"))
-			Expect(security.Contribution).NotTo(HaveKey("3y"))
-			Expect(security.Contribution).NotTo(HaveKey("5y"))
-		}
-	})
-
-	It("credits a security bought mid-period only with its gains after the buy", func() {
-		reader := openFixture(secondVTIListing...)
-		resp, err := reader.Securities(context.Background(), "acme")
-		Expect(err).NotTo(HaveOccurred())
-		other := findSecurity(resp, otherFIGI)
-		Expect(other).NotTo(BeNil())
-		Expect(other.Contribution["inception"]).To(BeNumerically("~", 200.0/102000, 1e-6))
-	})
-})
-
-// soldMidHistory sells all of VTI on 2024-01-05 and moves the proceeds to
-// $CASH, keeping portfolio equity unchanged.
-var soldMidHistory = []string{
-	`DELETE FROM positions_daily WHERE ticker='VTI' AND date IN ('2024-01-05','2024-01-08')`,
-	`UPDATE positions_daily SET market_value=102000, quantity=102000 WHERE ticker='$CASH' AND date='2024-01-05'`,
-	`UPDATE positions_daily SET market_value=103000, quantity=103000 WHERE ticker='$CASH' AND date='2024-01-08'`,
-	`INSERT INTO transactions VALUES (2, '2024-01-05', 'sell', 'VTI', 'BBG000BDTBL9', 100, 102, 10200, 0, 'exit')`,
-}
-
-// secondVTIListing buys $1000 of a second VTI listing (different FIGI) on
-// 2024-01-05, which gains $200 by 2024-01-08.
-var secondVTIListing = []string{
-	`INSERT INTO positions_daily VALUES ('2024-01-05','VTI','BBGOTHER0001',1000,10)`,
-	`INSERT INTO positions_daily VALUES ('2024-01-08','VTI','BBGOTHER0001',1200,10)`,
-	`UPDATE positions_daily SET market_value=90800, quantity=90800 WHERE ticker='$CASH' AND date='2024-01-05'`,
-	`UPDATE positions_daily SET market_value=91700, quantity=91700 WHERE ticker='$CASH' AND date='2024-01-08'`,
-	`UPDATE perf_data SET value=103200 WHERE metric='portfolio_value' AND date='2024-01-08'`,
-	`INSERT INTO transactions VALUES (2, '2024-01-05', 'buy', 'VTI', 'BBGOTHER0001', 10, 100, 1000, 0, 'second listing')`,
-}
-
-var _ = Describe("Security-filtered Performance and Drawdowns", func() {
-	It("reproduces the unfiltered series when every security is selected", func() {
-		reader := openFixture()
-		unfiltered := performanceValues(reader, nil)
-		all := performanceValues(reader, []string{vtiFIGI, cashID})
-		Expect(all).To(HaveLen(len(unfiltered)))
+		unfiltered := performancePoints(reader)
+		filtered := performancePoints(reader, vtiFIGI)
+		Expect(filtered).To(HaveLen(len(unfiltered)))
 		for i := range unfiltered {
-			Expect(all[i]).To(BeNumerically("~", unfiltered[i], unfiltered[i]*1e-6))
+			Expect(filtered[i].PortfolioValue).To(Equal(unfiltered[i].PortfolioValue))
+			Expect(filtered[i].BenchmarkValue).To(Equal(unfiltered[i].BenchmarkValue))
 		}
 	})
 
-	It("time-weights the all-securities curve across a mid-history deposit", func() {
+	It("treats a mid-history deposit as a flow, not profit", func() {
 		reader := openFixture(
 			`INSERT INTO transactions VALUES (2, '2024-01-05', 'deposit', '$CASH', '', 0, 0, 10000, 0, 'deposit')`,
 			`UPDATE positions_daily SET market_value=market_value+10000, quantity=quantity+10000 WHERE ticker='$CASH' AND date IN ('2024-01-05','2024-01-08')`,
 			`UPDATE perf_data SET value=value+10000 WHERE metric='portfolio_value' AND date IN ('2024-01-05','2024-01-08')`,
 		)
-		unfiltered := performanceValues(reader, nil)
-		all := performanceValues(reader, []string{vtiFIGI, cashID})
-		Expect(unfiltered[4]).To(BeNumerically("~", 113000, 1e-6))
-		// The deposit is a flow, not P&L: 01-05 ends at 102000 rather than
-		// 112000, and 01-08 compounds the $1000 gain on 112000 of equity.
-		Expect(all[3]).To(BeNumerically("~", 102000, 1e-6))
-		Expect(all[4]).To(BeNumerically("~", 102000*(1+1000.0/112000), 1e-6))
-	})
-
-	It("adds the daily returns of a split back to the whole", func() {
-		reader := openFixture(secondVTIListing...)
-		allReturns := dailyReturns(performanceValues(reader, []string{vtiFIGI, otherFIGI, cashID}))
-		groupA := dailyReturns(performanceValues(reader, []string{vtiFIGI, otherFIGI}))
-		groupB := dailyReturns(performanceValues(reader, []string{cashID}))
-		for i := range allReturns {
-			Expect(groupA[i] + groupB[i]).To(BeNumerically("~", allReturns[i], 1e-12))
-		}
-	})
-
-	It("stays flat on days the security was not held", func() {
-		reader := openFixture(soldMidHistory...)
-		vti := performanceValues(reader, []string{vtiFIGI})
-		Expect(vti[4]).To(Equal(vti[3]))
-		Expect(vti[3]).NotTo(Equal(vti[2]))
+		points := performancePoints(reader, vtiFIGI, cashID)
+		Expect(points[4].PortfolioValue).To(BeNumerically("~", 113000, 1e-6))
+		Expect(*points[4].SelectedValue).To(BeNumerically("~", 103000, 1e-6))
+		Expect(*points[4].SelectedMarketValue).To(BeNumerically("~", 113000, 1e-6))
 	})
 
 	It("filters same-ticker listings independently", func() {
 		reader := openFixture(secondVTIListing...)
-		other := dailyReturns(performanceValues(reader, []string{otherFIGI}))
-		vti := dailyReturns(performanceValues(reader, []string{vtiFIGI}))
-		Expect(other[4]).To(BeNumerically("~", 200.0/102000, 1e-12))
-		Expect(vti[4]).To(BeNumerically("~", 100.0/102000, 1e-12))
-		Expect(other[1]).To(Equal(0.0))
-	})
-
-	It("accepts $CASH as a filter id", func() {
-		reader := openFixture()
-		cash := performanceValues(reader, []string{cashID})
-		Expect(cash[0]).To(BeNumerically("~", 100000, 1e-6))
-		Expect(cash[1]).To(BeNumerically("~", 100000*(1+900.0/100000), 1e-6))
+		other := performancePoints(reader, otherFIGI)
+		Expect(*other[4].SelectedValue).To(BeNumerically("~", 100200, 1e-6))
+		Expect(*other[4].SelectedMarketValue).To(BeNumerically("~", 1200, 1e-6))
+		Expect(*other[1].SelectedMarketValue).To(BeZero())
+		vti := performancePoints(reader, vtiFIGI)
+		Expect(*vti[4].SelectedMarketValue).To(BeNumerically("~", 10300, 1e-6))
 	})
 
 	It("returns the same values for a window as for the matching slice of the full series", func() {
 		reader := openFixture()
-		full := performanceValues(reader, []string{vtiFIGI})
+		full := performancePoints(reader, vtiFIGI)
 		from := time.Date(2024, 1, 4, 0, 0, 0, 0, time.UTC)
 		to := time.Date(2024, 1, 8, 0, 0, 0, 0, time.UTC)
 		windowed, err := reader.Performance(context.Background(), "acme", &from, &to, []string{vtiFIGI})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(windowed.Points).To(HaveLen(3))
 		for i, point := range windowed.Points {
-			Expect(point.PortfolioValue).To(Equal(full[i+2]))
+			Expect(point.SelectedValue).To(Equal(full[i+2].SelectedValue))
+			Expect(point.SelectedMarketValue).To(Equal(full[i+2].SelectedMarketValue))
 		}
-	})
-
-	It("detects drawdowns on the filtered performance series", func() {
-		reader := openFixture()
-		perf, err := reader.Performance(context.Background(), "acme", nil, nil, []string{vtiFIGI})
-		Expect(err).NotTo(HaveOccurred())
-		dds, err := reader.Drawdowns(context.Background(), []string{vtiFIGI})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(dds).To(Equal(snapshot.DrawdownsFromPerformance(perf.Points)))
-		Expect(dds).To(HaveLen(1))
-		// VTI alone: 100100 -> 94094 is a 6% fall.
-		Expect(dds[0].Depth).To(BeNumerically("~", -0.06, 1e-9))
 	})
 
 	It("treats duplicate ids as one", func() {
 		reader := openFixture()
-		Expect(performanceValues(reader, []string{vtiFIGI, vtiFIGI})).To(Equal(performanceValues(reader, []string{vtiFIGI})))
+		Expect(performancePoints(reader, vtiFIGI, vtiFIGI)).To(Equal(performancePoints(reader, vtiFIGI)))
 	})
 
 	It("rejects ids the portfolio never held, naming them", func() {
@@ -403,7 +212,7 @@ var _ = Describe("Security-filtered Performance and Drawdowns", func() {
 		Expect(errors.As(err, &unknown)).To(BeTrue())
 		Expect(unknown.IDs).To(Equal([]string{"NOPE"}))
 
-		_, err = reader.Drawdowns(context.Background(), []string{"NOPE"})
+		_, err = reader.Drawdowns(context.Background(), []string{"NOPE"}, openapi.DrawdownMeasureReturn)
 		Expect(errors.As(err, &unknown)).To(BeTrue())
 	})
 
@@ -414,7 +223,7 @@ var _ = Describe("Security-filtered Performance and Drawdowns", func() {
 		Expect(err).NotTo(HaveOccurred())
 		defer func() { _ = adapted.Close() }()
 
-		_, err = adapted.Drawdowns(context.Background(), []string{"NOPE"})
+		_, err = adapted.Drawdowns(context.Background(), []string{"NOPE"}, openapi.DrawdownMeasureReturn)
 		var unknown *portfolio.UnknownSecuritiesError
 		Expect(errors.As(err, &unknown)).To(BeTrue())
 		Expect(unknown.IDs).To(Equal([]string{"NOPE"}))
@@ -429,5 +238,34 @@ var _ = Describe("Security-filtered Performance and Drawdowns", func() {
 		_, err := reader.Performance(context.Background(), "acme", nil, nil, []string{"VTI"})
 		var unknown *snapshot.UnknownSecuritiesError
 		Expect(errors.As(err, &unknown)).To(BeTrue())
+	})
+})
+
+var _ = Describe("Security-filtered Drawdowns", func() {
+	// VTI falls from 10100 to 4040 on 2024-01-04 while the portfolio was worth
+	// 101000 at the peak, and recovers on 2024-01-05.
+	DescribeTable("measures VTI's fall",
+		func(measure openapi.DrawdownMeasure, expectedDepth float64) {
+			dds, err := openFixture().Drawdowns(context.Background(), []string{vtiFIGI}, measure)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(dds).To(HaveLen(1))
+			Expect(dds[0].Start.Format("2006-01-02")).To(Equal("2024-01-03"))
+			Expect(dds[0].Trough.Format("2006-01-02")).To(Equal("2024-01-04"))
+			Expect(dds[0].Recovery).NotTo(BeNil())
+			Expect(dds[0].Recovery.Format("2006-01-02")).To(Equal("2024-01-05"))
+			Expect(dds[0].Depth).To(BeNumerically("~", expectedDepth, 1e-9))
+		},
+		Entry("as its own return", openapi.DrawdownMeasureReturn, 4040.0/10100-1),
+		Entry("as a share of the portfolio", openapi.DrawdownMeasureContribution, (4040.0-10100)/101000),
+	)
+
+	It("ignores measure when no securities are given", func() {
+		reader := openFixture()
+		byReturn, err := reader.Drawdowns(context.Background(), nil, openapi.DrawdownMeasureReturn)
+		Expect(err).NotTo(HaveOccurred())
+		byContribution, err := reader.Drawdowns(context.Background(), nil, openapi.DrawdownMeasureContribution)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(byReturn).To(HaveLen(1))
+		Expect(byContribution).To(Equal(byReturn))
 	})
 })
