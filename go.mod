@@ -16,7 +16,7 @@ require (
 	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.3
 	github.com/oapi-codegen/runtime v1.9.1
-	github.com/penny-vault/pvbt v0.12.2
+	github.com/penny-vault/pvbt v0.13.0
 	golang.org/x/mod v0.43.0
 	modernc.org/sqlite v1.64.0
 )

@@ -1306,11 +1306,21 @@ type StrategyInstallState string
 
 // StrategyParameter defines model for StrategyParameter.
 type StrategyParameter struct {
+	// Choices Allowed values. A `string` parameter takes one; a `[]string`
+	// parameter takes any number, sent as `Value,Momentum`.
+	Choices *[]string `json:"choices,omitempty"`
+
 	// Default Default value — may be any JSON-serializable type.
 	Default     interface{} `json:"default,omitempty"`
 	Description *string     `json:"description,omitempty"`
-	Name        string      `json:"name"`
-	Type        string      `json:"type"`
+
+	// Max Largest allowed value. Absent when there is no upper limit.
+	Max *float64 `json:"max,omitempty"`
+
+	// Min Smallest allowed value. Absent when there is no lower limit.
+	Min  *float64 `json:"min,omitempty"`
+	Name string   `json:"name"`
+	Type string   `json:"type"`
 }
 
 // StrategyPreset defines model for StrategyPreset.

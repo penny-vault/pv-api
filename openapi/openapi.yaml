@@ -2283,6 +2283,21 @@ components:
         description:
           type: string
           nullable: true
+        choices:
+          type: array
+          items:
+            type: string
+          description: |
+            Allowed values. A `string` parameter takes one; a `[]string`
+            parameter takes any number, sent as `Value,Momentum`.
+        min:
+          type: number
+          format: double
+          description: Smallest allowed value. Absent when there is no lower limit.
+        max:
+          type: number
+          format: double
+          description: Largest allowed value. Absent when there is no upper limit.
 
     StrategyPreset:
       type: object

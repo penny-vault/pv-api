@@ -17,8 +17,10 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"syscall"
@@ -104,7 +106,7 @@ func toBacktestPortfolioRow(p portfolio.Portfolio) backtest.PortfolioRow {
 		StrategyCode:     p.StrategyCode,
 		StrategyVer:      strategyVer,
 		StrategyCloneURL: p.StrategyCloneURL,
-		Parameters:       p.Parameters,
+		Parameters:       withoutUnsetParameters(p),
 		Benchmark:        p.Benchmark,
 		Status:           string(p.Status),
 		SnapshotPath:     p.SnapshotPath,
@@ -112,6 +114,23 @@ func toBacktestPortfolioRow(p portfolio.Portfolio) backtest.PortfolioRow {
 		EndDate:          p.EndDate,
 		InitialCash:      p.InitialCash,
 	}
+}
+
+// withoutUnsetParameters returns the portfolio's parameters except those that
+// are an empty string and have no default, which means "not set". The strategy
+// binary rejects an empty value for a boolean or number.
+func withoutUnsetParameters(p portfolio.Portfolio) map[string]any {
+	var describe strategy.Describe
+	if err := json.Unmarshal(p.StrategyDescribeJSON, &describe); err != nil {
+		return p.Parameters
+	}
+	parameters := maps.Clone(p.Parameters)
+	for _, declared := range describe.Parameters {
+		if declared.Default == nil && parameters[declared.Name] == "" {
+			delete(parameters, declared.Name)
+		}
+	}
+	return parameters
 }
 
 func (a backtestPortfolioStoreAdapter) MarkRunningTx(ctx context.Context, portfolioID, runID uuid.UUID) error {

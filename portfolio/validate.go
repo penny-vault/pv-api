@@ -149,8 +149,8 @@ func (d ParameterDiff) Compatible() bool {
 }
 
 // DiffParameters classifies every parameter declared on either describe.
-//   - Kept: same Name and same Type on both describes.
-//   - Retyped: same Name on both describes, different Type.
+//   - Kept: same Name on both describes, and same Type or text format.
+//   - Retyped: same Name on both describes, incompatible Type.
 //   - Removed: declared on old, absent on new.
 //   - AddedWithDefault / AddedWithoutDefault: absent on old, declared on new
 //     (split by whether new declaration has a non-nil Default).
@@ -171,7 +171,7 @@ func DiffParameters(oldDescribe, newDescribe strategy.Describe) ParameterDiff {
 			d.Removed = append(d.Removed, name)
 			continue
 		}
-		if oldP.Type != newP.Type {
+		if oldP.Type != newP.Type && !sameTextFormat(oldP.Type, newP.Type) {
 			d.Retyped = append(d.Retyped, ParameterRetype{Name: name, From: oldP.Type, To: newP.Type})
 			continue
 		}
@@ -188,6 +188,12 @@ func DiffParameters(oldDescribe, newDescribe strategy.Describe) ParameterDiff {
 		}
 	}
 	return d
+}
+
+// sameTextFormat reports whether values saved for oldType are still valid for
+// newType. Buy-and-hold's holdings were a string before pvbt had a type for them.
+func sameTextFormat(oldType, newType string) bool {
+	return oldType == "string" && newType == "portfolio.WeightedAssetList"
 }
 
 // MatchPresetName returns the name of a preset on newDescribe whose
