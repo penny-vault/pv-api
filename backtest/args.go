@@ -18,25 +18,27 @@ package backtest
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 )
 
-// BuildArgs converts a portfolio's parameter map, benchmark, and optional date
-// window into the strategy-binary CLI flags. Returns a flat []string suitable
-// for appending to the "backtest --output <path>" base command.
+// BuildArgs converts a portfolio's parameter map, benchmark, optional date
+// window, and optional initial cash into the strategy-binary CLI flags. Returns
+// a flat []string suitable for appending to the "backtest --output <path>" base
+// command.
 //
 // Order: parameter keys sorted ascending; --start (if set); --end (if set);
-// --benchmark last (if non-empty).
-func BuildArgs(params map[string]any, benchmark string, startDate, endDate *time.Time) []string {
+// --cash (if set); --benchmark last (if non-empty).
+func BuildArgs(params map[string]any, benchmark string, startDate, endDate *time.Time, initialCash *float64) []string {
 	keys := make([]string, 0, len(params))
 	for k := range params {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 
-	out := make([]string, 0, 2*len(keys)+6)
+	out := make([]string, 0, 2*len(keys)+8)
 	for _, k := range keys {
 		out = append(out, "--"+toKebab(k), stringify(params[k]))
 	}
@@ -45,6 +47,9 @@ func BuildArgs(params map[string]any, benchmark string, startDate, endDate *time
 	}
 	if endDate != nil {
 		out = append(out, "--end", endDate.Format("2006-01-02"))
+	}
+	if initialCash != nil {
+		out = append(out, "--cash", strconv.FormatFloat(*initialCash, 'f', -1, 64))
 	}
 	if benchmark != "" {
 		out = append(out, "--benchmark", benchmark)

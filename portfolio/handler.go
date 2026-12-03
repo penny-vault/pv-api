@@ -282,6 +282,7 @@ func (h *Handler) buildPortfolio(ownerSub string, norm CreateRequest, describe s
 		EndDate:              norm.EndDate,
 		Status:               StatusPending,
 		RunRetention:         retention,
+		InitialCash:          norm.InitialCash,
 	}
 	if norm.StrategyVer != "" {
 		v := norm.StrategyVer
@@ -452,6 +453,7 @@ type createBody struct {
 	StartDate        string         `json:"startDate,omitempty"`
 	EndDate          string         `json:"endDate,omitempty"`
 	RunRetention     *int           `json:"runRetention"`
+	InitialCash      *float64       `json:"initialCash"`
 }
 
 func (b createBody) toRequest(startDate, endDate *time.Time) CreateRequest {
@@ -465,6 +467,7 @@ func (b createBody) toRequest(startDate, endDate *time.Time) CreateRequest {
 		StartDate:        startDate,
 		EndDate:          endDate,
 		RunRetention:     b.RunRetention,
+		InitialCash:      b.InitialCash,
 	}
 }
 
@@ -502,6 +505,7 @@ type portfolioView struct {
 	LastRunAt          *string        `json:"lastRunAt"`
 	LastError          *string        `json:"lastError"`
 	RunRetention       int            `json:"runRetention"`
+	InitialCash        *float64       `json:"initialCash"`
 	CurrentValue       *float64       `json:"currentValue"`
 	YtdReturn          *float64       `json:"ytdReturn"`
 	MaxDrawDown        *float64       `json:"maxDrawDown"`
@@ -525,6 +529,7 @@ func toView(p Portfolio) portfolioView {
 		UpdatedAt:          p.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		LastError:          p.LastError,
 		RunRetention:       p.RunRetention,
+		InitialCash:        p.InitialCash,
 		CurrentValue:       p.CurrentValue,
 		YtdReturn:          p.YtdReturn,
 		MaxDrawDown:        p.MaxDrawdown,

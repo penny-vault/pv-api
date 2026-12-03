@@ -31,7 +31,7 @@ var _ = Describe("BuildArgs", func() {
 			"riskProfile":    "aggressive",
 			"useTax":         true,
 		}
-		args := backtest.BuildArgs(params, "SPY", nil, nil)
+		args := backtest.BuildArgs(params, "SPY", nil, nil, nil)
 		Expect(args).To(ContainElement("--momentum-window"))
 		Expect(args).To(ContainElement("90"))
 		Expect(args).To(ContainElement("--risk-profile"))
@@ -46,39 +46,39 @@ var _ = Describe("BuildArgs", func() {
 		params := map[string]any{
 			"tickers": []any{"VTI", "BND"},
 		}
-		args := backtest.BuildArgs(params, "", nil, nil)
+		args := backtest.BuildArgs(params, "", nil, nil, nil)
 		Expect(args).To(ContainElement("--tickers"))
 		Expect(args).To(ContainElement("VTI,BND"))
 	})
 
 	It("omits --benchmark when blank", func() {
-		args := backtest.BuildArgs(map[string]any{}, "", nil, nil)
+		args := backtest.BuildArgs(map[string]any{}, "", nil, nil, nil)
 		Expect(args).NotTo(ContainElement("--benchmark"))
 	})
 
 	It("produces deterministic order", func() {
 		params := map[string]any{"z": 1, "a": 2}
-		a := backtest.BuildArgs(params, "", nil, nil)
-		b := backtest.BuildArgs(params, "", nil, nil)
+		a := backtest.BuildArgs(params, "", nil, nil, nil)
+		b := backtest.BuildArgs(params, "", nil, nil, nil)
 		Expect(a).To(Equal(b))
 	})
 
 	It("appends --start and --end when both are provided", func() {
 		start := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 		end := time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)
-		args := backtest.BuildArgs(map[string]any{}, "", &start, &end)
+		args := backtest.BuildArgs(map[string]any{}, "", &start, &end, nil)
 		Expect(args).To(ContainElements("--start", "2020-01-01", "--end", "2024-12-31"))
 	})
 
 	It("omits --start and --end when nil", func() {
-		args := backtest.BuildArgs(map[string]any{}, "", nil, nil)
+		args := backtest.BuildArgs(map[string]any{}, "", nil, nil, nil)
 		Expect(args).NotTo(ContainElement("--start"))
 		Expect(args).NotTo(ContainElement("--end"))
 	})
 
 	It("appends --start before --benchmark", func() {
 		start := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-		args := backtest.BuildArgs(map[string]any{}, "SPY", &start, nil)
+		args := backtest.BuildArgs(map[string]any{}, "SPY", &start, nil, nil)
 		startIdx := -1
 		benchIdx := -1
 		for i, a := range args {
@@ -90,5 +90,25 @@ var _ = Describe("BuildArgs", func() {
 			}
 		}
 		Expect(startIdx).To(BeNumerically("<", benchIdx))
+	})
+
+	It("emits --cash between --end and --benchmark when initial cash is set", func() {
+		end := time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)
+		initialCash := 25000.5
+		args := backtest.BuildArgs(map[string]any{}, "SPY", nil, &end, &initialCash)
+		Expect(args).To(Equal([]string{
+			"--end", "2024-12-31", "--cash", "25000.5", "--benchmark", "SPY",
+		}))
+	})
+
+	It("writes large initial cash values without an exponent", func() {
+		initialCash := 25000000.0
+		args := backtest.BuildArgs(map[string]any{}, "", nil, nil, &initialCash)
+		Expect(args).To(Equal([]string{"--cash", "25000000"}))
+	})
+
+	It("omits --cash when initial cash is nil", func() {
+		args := backtest.BuildArgs(map[string]any{}, "SPY", nil, nil, nil)
+		Expect(args).NotTo(ContainElement("--cash"))
 	})
 })

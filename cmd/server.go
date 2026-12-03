@@ -90,6 +90,11 @@ func (a backtestPortfolioStoreAdapter) GetByID(ctx context.Context, id uuid.UUID
 	if err != nil {
 		return backtest.PortfolioRow{}, err
 	}
+	return toBacktestPortfolioRow(p), nil
+}
+
+// toBacktestPortfolioRow selects the portfolio fields a backtest run needs.
+func toBacktestPortfolioRow(p portfolio.Portfolio) backtest.PortfolioRow {
 	strategyVer := ""
 	if p.StrategyVer != nil {
 		strategyVer = *p.StrategyVer
@@ -105,7 +110,8 @@ func (a backtestPortfolioStoreAdapter) GetByID(ctx context.Context, id uuid.UUID
 		SnapshotPath:     p.SnapshotPath,
 		StartDate:        p.StartDate,
 		EndDate:          p.EndDate,
-	}, nil
+		InitialCash:      p.InitialCash,
+	}
 }
 
 func (a backtestPortfolioStoreAdapter) MarkRunningTx(ctx context.Context, portfolioID, runID uuid.UUID) error {

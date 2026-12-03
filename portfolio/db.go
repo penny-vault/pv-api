@@ -42,7 +42,7 @@ const portfolioColumns = `
 	preset_name, benchmark, start_date, end_date, status, last_run_at,
 	last_error, snapshot_path,
 	current_value, ytd_return, max_drawdown, sharpe, cagr_since_inception, inception_date,
-	created_at, updated_at, run_retention
+	created_at, updated_at, run_retention, initial_cash
 `
 
 // List returns every portfolio owned by ownerSub, sorted newest-first.
@@ -117,12 +117,13 @@ func Insert(ctx context.Context, pool *pgxpool.Pool, p Portfolio) error {
 		INSERT INTO portfolios (
 			owner_sub, slug, name, strategy_code, strategy_ver,
 			strategy_clone_url, strategy_describe_json, parameters,
-			preset_name, benchmark, start_date, end_date, status, run_retention
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			preset_name, benchmark, start_date, end_date, status, run_retention,
+			initial_cash
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 	`, p.OwnerSub, p.Slug, p.Name, p.StrategyCode, p.StrategyVer,
 		p.StrategyCloneURL, p.StrategyDescribeJSON, paramsJSON,
 		p.PresetName, p.Benchmark, p.StartDate, p.EndDate,
-		string(p.Status), p.RunRetention)
+		string(p.Status), p.RunRetention, p.InitialCash)
 	if err != nil {
 		if uniqueViolation(err) {
 			return ErrDuplicateSlug
@@ -577,7 +578,7 @@ func scan(r scanner) (Portfolio, error) {
 		&statusStr, &p.LastRunAt, &p.LastError, &p.SnapshotPath,
 		&p.CurrentValue, &p.YtdReturn, &p.MaxDrawdown, &p.Sharpe,
 		&p.CagrSinceInception, &p.InceptionDate,
-		&p.CreatedAt, &p.UpdatedAt, &p.RunRetention,
+		&p.CreatedAt, &p.UpdatedAt, &p.RunRetention, &p.InitialCash,
 	)
 	if err != nil {
 		return Portfolio{}, err

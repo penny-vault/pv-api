@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accept a `securities` filter that shows the compounded contribution of the
   chosen securities to portfolio return.
 
+### Fixed
+- Portfolios can be created with an `initialCash` amount, and their backtests
+  start with it instead of always starting with $100,000.
+
 ## [3.1.2] - 2026-07-14
 
 ### Added

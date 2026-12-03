@@ -1265,6 +1265,13 @@ components:
           minimum: 1
           default: 2
           description: Number of recent backtest runs to retain. Defaults to 2; minimum 1.
+        initialCash:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          nullable: true
+          description: Starting cash for the backtest. Null means the strategy default.
         lastRunAt:
           type: string
           format: date-time
@@ -2022,6 +2029,12 @@ components:
           minimum: 1
           default: 2
           description: Number of recent backtest runs to retain. Defaults to 2; minimum 1.
+        initialCash:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          description: Starting cash for the backtest; must be greater than 0. Omit to use the strategy default. Cannot be changed after creation.
 
     PortfolioUpdateRequest:
       type: object
