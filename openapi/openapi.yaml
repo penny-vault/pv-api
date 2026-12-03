@@ -24,6 +24,8 @@ tags:
     description: Strategy registry and unofficial strategy registration
   - name: Alerts
     description: Email alerts attached to a portfolio
+  - name: Securities
+    description: Security lookup
 
 paths:
   /portfolios:
@@ -1091,6 +1093,37 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /security:
+    get:
+      tags: [Securities]
+      operationId: searchSecurities
+      summary: Search securities by ticker or name
+      description: >
+        Returns up to 10 actively listed securities. Exact ticker matches come
+        first, then tickers starting with `q`, then names containing `q`.
+        Matching ignores case. The `Range` header is ignored.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Text to search for. Omitted or empty returns an empty array.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Matching securities, best match first
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 10
+                items:
+                  $ref: '#/components/schemas/Security'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -2308,6 +2341,21 @@ components:
         parameters:
           type: object
           additionalProperties: true
+
+    Security:
+      type: object
+      required: [ticker, name, compositeFigi]
+      properties:
+        ticker:
+          type: string
+          example: SPY
+        name:
+          type: string
+          description: Empty when the security has no recorded name.
+          example: SPDR S&P 500 ETF Trust
+        compositeFigi:
+          type: string
+          example: BBG000BDTBL9
 
     AlertFrequency:
       type: string

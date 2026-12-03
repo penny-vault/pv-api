@@ -1257,6 +1257,15 @@ type RunProgress struct {
 // RunStatus defines model for RunStatus.
 type RunStatus string
 
+// Security defines model for Security.
+type Security struct {
+	CompositeFigi string `json:"compositeFigi"`
+
+	// Name Empty when the security has no recorded name.
+	Name   string `json:"name"`
+	Ticker string `json:"ticker"`
+}
+
 // Strategy defines model for Strategy.
 type Strategy struct {
 	Alpha              *float64             `json:"alpha,omitempty"`
@@ -1477,6 +1486,12 @@ type UpgradePortfolioStrategyJSONBody struct {
 	// Parameters Explicit parameter values, validated against the new describe.
 	// Required only if a prior call returned 409 parameters_incompatible.
 	Parameters *map[string]interface{} `json:"parameters,omitempty"`
+}
+
+// SearchSecuritiesParams defines parameters for SearchSecurities.
+type SearchSecuritiesParams struct {
+	// Q Text to search for. Omitted or empty returns an empty array.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // DescribeStrategyParams defines parameters for DescribeStrategy.
