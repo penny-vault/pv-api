@@ -32,14 +32,20 @@ var _ = Describe("BuildArgs", func() {
 			"useTax":         true,
 		}
 		args := backtest.BuildArgs(params, "SPY", nil, nil, nil)
-		Expect(args).To(ContainElement("--momentum-window"))
-		Expect(args).To(ContainElement("90"))
-		Expect(args).To(ContainElement("--risk-profile"))
-		Expect(args).To(ContainElement("aggressive"))
-		Expect(args).To(ContainElement("--use-tax"))
-		Expect(args).To(ContainElement("true"))
-		Expect(args).To(ContainElement("--benchmark"))
-		Expect(args).To(ContainElement("SPY"))
+		Expect(args).To(Equal([]string{
+			"--momentum-window=90", "--risk-profile=aggressive", "--use-tax=true",
+			"--benchmark", "SPY",
+		}))
+	})
+
+	It("emits a false boolean as one argument so the flag parser does not read it as true", func() {
+		args := backtest.BuildArgs(map[string]any{"trend-filter": false}, "", nil, nil, nil)
+		Expect(args).To(Equal([]string{"--trend-filter=false"}))
+	})
+
+	It("emits an empty string value", func() {
+		args := backtest.BuildArgs(map[string]any{"cash-ticker": ""}, "", nil, nil, nil)
+		Expect(args).To(Equal([]string{"--cash-ticker="}))
 	})
 
 	It("serializes arrays as comma-joined strings", func() {
@@ -47,8 +53,7 @@ var _ = Describe("BuildArgs", func() {
 			"tickers": []any{"VTI", "BND"},
 		}
 		args := backtest.BuildArgs(params, "", nil, nil, nil)
-		Expect(args).To(ContainElement("--tickers"))
-		Expect(args).To(ContainElement("VTI,BND"))
+		Expect(args).To(Equal([]string{"--tickers=VTI,BND"}))
 	})
 
 	It("omits --benchmark when blank", func() {

@@ -38,9 +38,10 @@ func BuildArgs(params map[string]any, benchmark string, startDate, endDate *time
 	}
 	sort.Strings(keys)
 
-	out := make([]string, 0, 2*len(keys)+8)
+	out := make([]string, 0, len(keys)+8)
 	for _, k := range keys {
-		out = append(out, "--"+toKebab(k), stringify(params[k]))
+		// A boolean flag ignores a value passed as a separate argument.
+		out = append(out, "--"+toKebab(k)+"="+stringify(params[k]))
 	}
 	if startDate != nil {
 		out = append(out, "--start", startDate.Format("2006-01-02"))
