@@ -674,6 +674,68 @@ var _ = Describe("portfolio.Handler", func() {
 		})
 		Expect(status).To(Equal(422))
 	})
+
+	It("stores initialCash and returns it from create and get", func() {
+		status, body, _ := request("POST", "/portfolios", sub1, map[string]any{
+			"name":         "funded",
+			"strategyCode": "adm",
+			"parameters":   map[string]any{"riskOn": "SPY"},
+			"initialCash":  25000.5,
+		})
+		Expect(status).To(Equal(201))
+		var created map[string]any
+		Expect(sonic.Unmarshal(body, &created)).To(Succeed())
+		Expect(created["initialCash"]).To(Equal(25000.5))
+
+		status, body, _ = request("GET", "/portfolios/"+created["slug"].(string), sub1, nil)
+		Expect(status).To(Equal(200))
+		var fetched map[string]any
+		Expect(sonic.Unmarshal(body, &fetched)).To(Succeed())
+		Expect(fetched["initialCash"]).To(Equal(25000.5))
+	})
+
+	It("leaves initialCash unset when omitted", func() {
+		status, body, _ := request("POST", "/portfolios", sub1, map[string]any{
+			"name":         "default cash",
+			"strategyCode": "adm",
+			"parameters":   map[string]any{"riskOn": "SPY"},
+		})
+		Expect(status).To(Equal(201))
+		var created map[string]any
+		Expect(sonic.Unmarshal(body, &created)).To(Succeed())
+		Expect(created).To(HaveKeyWithValue("initialCash", BeNil()))
+	})
+
+	DescribeTable("rejects a non-positive initialCash with 422",
+		func(initialCash float64) {
+			status, body, _ := request("POST", "/portfolios", sub1, map[string]any{
+				"name":         "bad cash",
+				"strategyCode": "adm",
+				"parameters":   map[string]any{"riskOn": "SPY"},
+				"initialCash":  initialCash,
+			})
+			Expect(status).To(Equal(422))
+			Expect(string(body)).To(ContainSubstring("initialCash"))
+			Expect(store.rows).To(BeEmpty())
+		},
+		Entry("zero", 0.0),
+		Entry("negative", -1000.0),
+	)
+
+	It("rejects PATCH of initialCash with 422", func() {
+		_, createdBody, _ := request("POST", "/portfolios", sub1, map[string]any{
+			"name":         "fixed cash",
+			"strategyCode": "adm",
+			"parameters":   map[string]any{"riskOn": "SPY"},
+		})
+		var created map[string]any
+		Expect(sonic.Unmarshal(createdBody, &created)).To(Succeed())
+
+		status, _, _ := request("PATCH", "/portfolios/"+created["slug"].(string), sub1, map[string]any{
+			"initialCash": 5000,
+		})
+		Expect(status).To(Equal(422))
+	})
 })
 
 // Minimal fakes for derived-endpoint specs.

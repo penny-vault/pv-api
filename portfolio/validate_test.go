@@ -192,6 +192,17 @@ var _ = Describe("ValidateCreateUnofficial", func() {
 		Expect(errors.Is(err, portfolio.ErrMissingParameter)).To(BeTrue())
 	})
 
+	It("rejects a non-positive initial cash", func() {
+		initialCash := 0.0
+		req := portfolio.CreateRequest{
+			Name:        "p",
+			Parameters:  map[string]any{"riskOn": "SPY"},
+			InitialCash: &initialCash,
+		}
+		_, err := portfolio.ValidateCreateUnofficial(req, d)
+		Expect(err).To(MatchError(portfolio.ErrInvalidInitialCash))
+	})
+
 	It("rejects endDate before startDate", func() {
 		start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 		end := time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC)

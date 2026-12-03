@@ -840,8 +840,11 @@ type Portfolio struct {
 
 	// InceptionDate First date of the equity series; pinned on the first successful run.
 	InceptionDate *openapi_types.Date `json:"inceptionDate,omitempty"`
-	LastError     *string             `json:"lastError,omitempty"`
-	LastRunAt     *time.Time          `json:"lastRunAt,omitempty"`
+
+	// InitialCash Starting cash for the backtest. Null means the strategy default.
+	InitialCash *float64   `json:"initialCash,omitempty"`
+	LastError   *string    `json:"lastError,omitempty"`
+	LastRunAt   *time.Time `json:"lastRunAt,omitempty"`
 
 	// MaxDrawDown Worst peak-to-trough drawdown over the inception window, as a negative decimal fraction. Null until a run has succeeded.
 	MaxDrawDown *float64               `json:"maxDrawDown,omitempty"`
@@ -885,6 +888,9 @@ type PortfolioCreateRequest struct {
 	// EndDate Backtest end date (YYYY-MM-DD). Omit to use today.
 	EndDate *openapi_types.Date `json:"endDate,omitempty"`
 
+	// InitialCash Starting cash for the backtest; must be greater than 0. Omit to use the strategy default. Cannot be changed after creation.
+	InitialCash *float64 `json:"initialCash,omitempty"`
+
 	// Name User-visible display name.
 	Name string `json:"name"`
 
@@ -923,8 +929,11 @@ type PortfolioCreated struct {
 
 	// InceptionDate First date of the equity series; pinned on the first successful run.
 	InceptionDate *openapi_types.Date `json:"inceptionDate,omitempty"`
-	LastError     *string             `json:"lastError,omitempty"`
-	LastRunAt     *time.Time          `json:"lastRunAt,omitempty"`
+
+	// InitialCash Starting cash for the backtest. Null means the strategy default.
+	InitialCash *float64   `json:"initialCash,omitempty"`
+	LastError   *string    `json:"lastError,omitempty"`
+	LastRunAt   *time.Time `json:"lastRunAt,omitempty"`
 
 	// MaxDrawDown Worst peak-to-trough drawdown over the inception window, as a negative decimal fraction. Null until a run has succeeded.
 	MaxDrawDown *float64               `json:"maxDrawDown,omitempty"`

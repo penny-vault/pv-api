@@ -34,6 +34,7 @@ var (
 	ErrEndBeforeStart          = errors.New("endDate must be on or after startDate")
 	ErrImmutableField          = errors.New("field is not updatable; only `name`, `startDate`, `endDate`, `runRetention` may be patched")
 	ErrInvalidRunRetention     = errors.New("run_retention must be >= 1")
+	ErrInvalidInitialCash      = errors.New("initialCash must be greater than 0")
 )
 
 // validateRunRetention returns ErrInvalidRunRetention when v is non-nil and < 1.
@@ -47,11 +48,23 @@ func validateRunRetention(v *int) error {
 	return nil
 }
 
+// validateInitialCash returns ErrInvalidInitialCash when v is non-nil and not
+// positive.
+func validateInitialCash(v *float64) error {
+	if v != nil && *v <= 0 {
+		return ErrInvalidInitialCash
+	}
+	return nil
+}
+
 // ValidateCreate validates and normalises an official-strategy create request.
 func ValidateCreate(req CreateRequest, s strategy.Strategy) (CreateRequest, error) {
 	norm := req
 
 	if err := validateRunRetention(req.RunRetention); err != nil {
+		return CreateRequest{}, err
+	}
+	if err := validateInitialCash(req.InitialCash); err != nil {
 		return CreateRequest{}, err
 	}
 
@@ -85,6 +98,9 @@ func ValidateCreate(req CreateRequest, s strategy.Strategy) (CreateRequest, erro
 func ValidateCreateUnofficial(req CreateRequest, d strategy.Describe) (CreateRequest, error) {
 	norm := req
 	if err := validateRunRetention(req.RunRetention); err != nil {
+		return CreateRequest{}, err
+	}
+	if err := validateInitialCash(req.InitialCash); err != nil {
 		return CreateRequest{}, err
 	}
 	if err := validateParameters(norm.Parameters, d); err != nil {

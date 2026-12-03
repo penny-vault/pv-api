@@ -151,4 +151,25 @@ var _ = Describe("PoolStore run_retention", Ordered, func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(got.RunRetention).To(Equal(5))
 	})
+
+	It("persists initial_cash", func() {
+		initialCash := 25000.5
+		p := portfolio.Portfolio{
+			OwnerSub:             "smoke|rr-user",
+			Slug:                 "initial-cash-test",
+			Name:                 "Initial cash",
+			StrategyCode:         "__rr_stub__",
+			StrategyDescribeJSON: []byte("{}"),
+			Parameters:           map[string]any{},
+			Benchmark:            "SPY",
+			Status:               portfolio.StatusPending,
+			RunRetention:         2,
+			InitialCash:          &initialCash,
+		}
+		Expect(store.Insert(ctx, p)).To(Succeed())
+
+		got, err := store.Get(ctx, p.OwnerSub, p.Slug)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.InitialCash).To(HaveValue(Equal(25000.5)))
+	})
 })

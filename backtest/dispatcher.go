@@ -75,6 +75,7 @@ type PortfolioRow struct {
 	SnapshotPath     *string
 	StartDate        *time.Time
 	EndDate          *time.Time
+	InitialCash      *float64 // nil uses the strategy binary's default
 }
 
 // SetKpis carries the KPI values written back to the portfolios row after

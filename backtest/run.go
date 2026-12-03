@@ -131,7 +131,7 @@ func (o *orchestrator) Run(ctx context.Context, portfolioID, runID uuid.UUID, sc
 		RunID:          runID,
 		Artifact:       artifact,
 		ArtifactKind:   o.artifactKind,
-		Args:           BuildArgs(row.Parameters, row.Benchmark, row.StartDate, row.EndDate),
+		Args:           BuildArgs(row.Parameters, row.Benchmark, row.StartDate, row.EndDate, row.InitialCash),
 		OutPath:        tmp,
 		Timeout:        o.cfg.Timeout,
 		ProgressWriter: progressWriter,
