@@ -26,8 +26,16 @@ import (
 )
 
 // Performance streams the portfolio + benchmark equity curves, optionally
-// filtered by date range.
-func (r *Reader) Performance(ctx context.Context, slug string, from, to *time.Time) (*openapi.PortfolioPerformance, error) {
+// filtered by date range. When securityIDs is non-empty, portfolioValue is
+// replaced by the compounded daily contribution of those securities to
+// portfolio return, computed over the full history before the date window is
+// applied so a windowed request matches the same slice of a full request.
+func (r *Reader) Performance(ctx context.Context, slug string, from, to *time.Time, securityIDs []string) (*openapi.PortfolioPerformance, error) {
+	filteredValues, err := r.filteredValuesByDate(ctx, securityIDs)
+	if err != nil {
+		return nil, err
+	}
+
 	start, end, err := r.readDateWindow(ctx)
 	if err != nil {
 		return nil, err
@@ -83,6 +91,9 @@ func (r *Reader) Performance(ctx context.Context, slug string, from, to *time.Ti
 		Points:        make([]openapi.PerformancePoint, 0, len(order)),
 	}
 	for _, k := range order {
+		if filteredValues != nil {
+			points[k].PortfolioValue = filteredValues[k]
+		}
 		out.Points = append(out.Points, *points[k])
 	}
 	// PortfolioBenchmark is stored as the benchmark's raw asset price, so a
@@ -91,6 +102,23 @@ func (r *Reader) Performance(ctx context.Context, slug string, from, to *time.Ti
 	// returned window so both series share the same starting dollar scale.
 	rebaseBenchmark(out.Points)
 	return &out, nil
+}
+
+// filteredValuesByDate returns the contribution curve for securityIDs keyed
+// by date, or nil when no filter is set.
+func (r *Reader) filteredValuesByDate(ctx context.Context, securityIDs []string) (map[string]float64, error) {
+	if len(securityIDs) == 0 {
+		return nil, nil
+	}
+	curve, err := r.filteredCurve(ctx, securityIDs)
+	if err != nil {
+		return nil, err
+	}
+	valuesByDate := make(map[string]float64, len(curve))
+	for _, point := range curve {
+		valuesByDate[point.d.Format(dateLayout)] = point.v
+	}
+	return valuesByDate, nil
 }
 
 func rebaseBenchmark(points []openapi.PerformancePoint) {

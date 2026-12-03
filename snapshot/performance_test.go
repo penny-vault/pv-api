@@ -33,7 +33,7 @@ var _ = Describe("Performance", func() {
 		Expect(err).NotTo(HaveOccurred())
 		defer r.Close()
 
-		perf, err := r.Performance(context.Background(), "slug-123", nil, nil)
+		perf, err := r.Performance(context.Background(), "slug-123", nil, nil, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(perf.PortfolioSlug).To(Equal("slug-123"))
 		Expect(perf.Points).To(HaveLen(5))

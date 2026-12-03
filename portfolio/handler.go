@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -633,6 +634,10 @@ func (h *Handler) readSnapshot(c fiber.Ctx, fn func(SnapshotReader) (any, error)
 	if errors.Is(err, errNotFoundSentinel) {
 		return writeProblem(c, fiber.StatusNotFound, "Not Found", "not found")
 	}
+	var unknownSecurities *UnknownSecuritiesError
+	if errors.As(err, &unknownSecurities) {
+		return writeProblem(c, fiber.StatusUnprocessableEntity, "Unprocessable Entity", unknownSecurities.Error())
+	}
 	if err != nil {
 		return writeProblem(c, fiber.StatusInternalServerError, "Internal Server Error", err.Error())
 	}
@@ -740,9 +745,41 @@ func consecutiveFailedRuns(runs []Run) int {
 
 // GET /portfolios/{slug}/drawdowns
 func (h *Handler) Drawdowns(c fiber.Ctx) error {
+	securities := parseSecurities(string([]byte(c.Query("securities"))))
 	return h.readSnapshot(c, func(r SnapshotReader) (any, error) {
-		return r.Drawdowns(c.Context())
+		resp, err := r.Drawdowns(c.Context(), securities)
+		if errors.Is(err, ErrSnapshotNotFound) {
+			return nil, errNotFoundSentinel
+		}
+		return resp, err
 	})
+}
+
+// GET /portfolios/{slug}/securities
+func (h *Handler) Securities(c fiber.Ctx) error {
+	slug := string([]byte(c.Params("slug")))
+	return h.readSnapshot(c, func(r SnapshotReader) (any, error) {
+		resp, err := r.Securities(c.Context(), slug)
+		if errors.Is(err, ErrSnapshotNotFound) {
+			return nil, errNotFoundSentinel
+		}
+		return resp, err
+	})
+}
+
+// parseSecurities splits the comma-separated securities filter, trimming
+// whitespace and dropping empty and duplicate ids. Returns nil when no ids
+// remain, which means unfiltered.
+func parseSecurities(raw string) []string {
+	var ids []string
+	for part := range strings.SplitSeq(raw, ",") {
+		id := strings.TrimSpace(part)
+		if id == "" || slices.Contains(ids, id) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 // GET /portfolios/{slug}/statistics
@@ -832,8 +869,13 @@ func (h *Handler) Performance(c fiber.Ctx) error {
 		return writeProblem(c, fiber.StatusUnprocessableEntity, "Unprocessable Entity", perr.Error())
 	}
 	slug := string([]byte(c.Params("slug")))
+	securities := parseSecurities(string([]byte(c.Query("securities"))))
 	return h.readSnapshot(c, func(r SnapshotReader) (any, error) {
-		return r.Performance(c.Context(), slug, from, to)
+		resp, err := r.Performance(c.Context(), slug, from, to, securities)
+		if errors.Is(err, ErrSnapshotNotFound) {
+			return nil, errNotFoundSentinel
+		}
+		return resp, err
 	})
 }
 

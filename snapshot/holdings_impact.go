@@ -29,10 +29,16 @@ import (
 )
 
 const (
-	cashTicker        = "$CASH"
 	residualTolerance = 1e-4 // dollar tolerance on the P&L vs equity-change identity
 	minTopN           = 1
 	maxTopN           = 50
+)
+
+// Holdings-impact period identifiers that are always reported regardless of
+// history length.
+const (
+	periodInception = "inception"
+	periodYTD       = "ytd"
 )
 
 // ErrZeroV0 is returned when a holdings-impact period's opening equity is zero,
@@ -51,7 +57,7 @@ var ErrResidualCheck = errors.New("holdings-impact: residual check failed")
 func (r *Reader) HoldingsImpact(ctx context.Context, slug string, topN int) (*openapi.HoldingsImpactResponse, error) {
 	topN = clampTopN(topN)
 
-	timeline, err := r.loadHoldingsImpactTimeline(ctx)
+	timeline, err := r.loadTimeline(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -87,182 +93,10 @@ func clampTopN(n int) int {
 	return n
 }
 
-// tickerKey identifies a holding by ticker + figi (figi may be empty for
-// synthetic tickers like $CASH). Keying by both allows same-ticker rows with
-// different FIGI to be treated as distinct holdings.
-type tickerKey struct {
-	ticker, figi string
-}
-
-type posDay struct {
-	mv, qty float64
-}
-
-type timelineDay struct {
-	date      time.Time
-	v         float64 // perf_data portfolio equity
-	positions map[tickerKey]posDay
-	flows     map[tickerKey]float64
-}
-
 type periodWindow struct {
 	id, label string
 	startIdx  int
 	endIdx    int
-}
-
-// loadHoldingsImpactTimeline reads perf_data, positions_daily, and transactions
-// in three passes, returning one timelineDay per perf_data row keyed by date.
-// Accepts both legacy (portfolio_value) and pvbt (PortfolioEquity) metric names.
-func (r *Reader) loadHoldingsImpactTimeline(ctx context.Context) ([]timelineDay, error) {
-	byDate, order, err := r.loadHoldingsImpactPerfDays(ctx)
-	if err != nil {
-		return nil, err
-	}
-	positionRowCount, err := r.mergeHoldingsImpactPositions(ctx, byDate)
-	if err != nil {
-		return nil, err
-	}
-	if positionRowCount == 0 {
-		// Pre-v5 snapshots may have perf_data without positions_daily;
-		// surface as a 404 rather than emitting a 500 from the residual check.
-		return nil, ErrNotFound
-	}
-	if err := r.mergeHoldingsImpactTransactions(ctx, byDate); err != nil {
-		return nil, err
-	}
-	out := make([]timelineDay, 0, len(order))
-	for _, ds := range order {
-		out = append(out, *byDate[ds])
-	}
-	return out, nil
-}
-
-// loadHoldingsImpactPerfDays runs the perf_data pass, building one
-// timelineDay per portfolio-equity row keyed by date.
-func (r *Reader) loadHoldingsImpactPerfDays(ctx context.Context) (map[string]*timelineDay, []string, error) {
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT date, value FROM perf_data
-		  WHERE `+portfolioValueClause+` ORDER BY date ASC`)
-	if err != nil {
-		return nil, nil, fmt.Errorf("holdings-impact perf query: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	byDate := map[string]*timelineDay{}
-	var order []string
-	for rows.Next() {
-		var ds string
-		var v float64
-		if err := rows.Scan(&ds, &v); err != nil {
-			return nil, nil, fmt.Errorf("holdings-impact perf scan: %w", err)
-		}
-		t, perr := time.Parse(dateLayout, ds)
-		if perr != nil {
-			return nil, nil, fmt.Errorf("holdings-impact perf date %q: %w", ds, perr)
-		}
-		byDate[ds] = &timelineDay{
-			date:      t,
-			v:         v,
-			positions: map[tickerKey]posDay{},
-			flows:     map[tickerKey]float64{},
-		}
-		order = append(order, ds)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("holdings-impact perf iterate: %w", err)
-	}
-	return byDate, order, nil
-}
-
-// mergeHoldingsImpactPositions merges positions_daily rows into byDate,
-// returning the total number of position rows seen across all dates (not
-// only those with a matching perf_data day).
-func (r *Reader) mergeHoldingsImpactPositions(ctx context.Context, byDate map[string]*timelineDay) (int, error) {
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT date, ticker, figi, market_value, quantity FROM positions_daily ORDER BY date ASC`)
-	if err != nil {
-		return 0, fmt.Errorf("holdings-impact positions query: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var positionRowCount int
-	for rows.Next() {
-		var ds, ticker, figi string
-		var mv, qty float64
-		if err := rows.Scan(&ds, &ticker, &figi, &mv, &qty); err != nil {
-			return 0, fmt.Errorf("holdings-impact positions scan: %w", err)
-		}
-		positionRowCount++
-		day, ok := byDate[ds]
-		if !ok {
-			continue
-		}
-		day.positions[tickerKey{ticker: ticker, figi: figi}] = posDay{mv: mv, qty: qty}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, fmt.Errorf("holdings-impact positions iterate: %w", err)
-	}
-	return positionRowCount, nil
-}
-
-// mergeHoldingsImpactTransactions attributes each transaction's cash-flow
-// effects to the appropriate ticker and the $CASH bucket on its date.
-func (r *Reader) mergeHoldingsImpactTransactions(ctx context.Context, byDate map[string]*timelineDay) error {
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT date, type, ticker, figi, amount FROM transactions ORDER BY date ASC, rowid ASC`)
-	if err != nil {
-		return fmt.Errorf("holdings-impact transactions query: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var ds, typeStr, ticker, figi string
-		var amount float64
-		if err := rows.Scan(&ds, &typeStr, &ticker, &figi, &amount); err != nil {
-			return fmt.Errorf("holdings-impact transactions scan: %w", err)
-		}
-		day, ok := byDate[ds]
-		if !ok {
-			continue
-		}
-		applyTxFlow(day, typeStr, ticker, figi, amount)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("holdings-impact transactions iterate: %w", err)
-	}
-	return nil
-}
-
-// applyTxFlow attributes a transaction's amount to the relevant flow buckets.
-// The sign convention is: flow counts as money moving *into* an asset bucket
-// from external (non-asset) sources. pnl = (mv1 - mv0) - flowSum subtracts
-// these out so the residual is pure price/yield P&L.
-func applyTxFlow(day *timelineDay, typeStr, ticker, figi string, amount float64) {
-	cashKey := tickerKey{ticker: cashTicker, figi: ""}
-	assetKey := tickerKey{ticker: ticker, figi: figi}
-	switch typeStr {
-	case "buy":
-		day.flows[assetKey] += amount
-		day.flows[cashKey] -= amount
-	case "sell":
-		day.flows[assetKey] -= amount
-		day.flows[cashKey] += amount
-	case "dividend":
-		day.flows[assetKey] -= amount
-		day.flows[cashKey] += amount
-	case "fee":
-		day.flows[assetKey] += amount
-		day.flows[cashKey] -= amount
-	case "deposit":
-		day.flows[cashKey] += amount
-	case "withdrawal":
-		day.flows[cashKey] -= amount
-	case "interest", "journal":
-		// interest: organic cash P&L from idle balance; no flow attribution
-		// (counting it as a flow would subtract the interest from cash's P&L,
-		// but the interest IS cash's P&L).
-		// journal: balance-preserving metadata adjustment; no flow attribution.
-		// If pvbt ever emits a non-zero journal that breaks the residual
-		// identity, the residual guard catches it loudly.
-	}
 }
 
 // buildPeriodWindows returns the canonical periods in the order
@@ -277,11 +111,11 @@ func buildPeriodWindows(timeline []timelineDay) []periodWindow {
 		start     time.Time
 	}
 	specs := []spec{
-		{"inception", "Since inception", timeline[0].date},
+		{periodInception, "Since inception", timeline[0].date},
 		{"5y", "Last 5 years", time.Date(last.Year()-5, last.Month(), last.Day(), 0, 0, 0, 0, last.Location())},
 		{"3y", "Last 3 years", time.Date(last.Year()-3, last.Month(), last.Day(), 0, 0, 0, 0, last.Location())},
 		{"1y", "Last 1 year", time.Date(last.Year()-1, last.Month(), last.Day(), 0, 0, 0, 0, last.Location())},
-		{"ytd", "Year to date", time.Date(last.Year(), 1, 1, 0, 0, 0, 0, last.Location())},
+		{periodYTD, "Year to date", time.Date(last.Year(), 1, 1, 0, 0, 0, 0, last.Location())},
 	}
 
 	var out []periodWindow
@@ -290,7 +124,7 @@ func buildPeriodWindows(timeline []timelineDay) []periodWindow {
 		// shorter than the requested span — i.e. the requested start date
 		// is before the earliest bar we have. YTD and inception are always
 		// reported when any timeline exists.
-		if s.id != "inception" && s.id != "ytd" && timeline[0].date.After(s.start) {
+		if s.id != periodInception && s.id != periodYTD && timeline[0].date.After(s.start) {
 			continue
 		}
 		idx := snapForward(timeline, s.start)

@@ -1049,6 +1049,29 @@ type PortfolioPerformance struct {
 // PortfolioPerformanceResolution defines model for PortfolioPerformance.Resolution.
 type PortfolioPerformanceResolution string
 
+// PortfolioSecuritiesResponse defines model for PortfolioSecuritiesResponse.
+type PortfolioSecuritiesResponse struct {
+	AsOf          openapi_types.Date  `json:"asOf"`
+	PortfolioSlug string              `json:"portfolioSlug"`
+	Securities    []PortfolioSecurity `json:"securities"`
+}
+
+// PortfolioSecurity defines model for PortfolioSecurity.
+type PortfolioSecurity struct {
+	// AvgWeightHeld Mean of market value / portfolio equity over the days the security was held (days with positive equity only).
+	AvgWeightHeld float64            `json:"avgWeightHeld"`
+	Figi          *string            `json:"figi,omitempty"`
+	FirstHeld     openapi_types.Date `json:"firstHeld"`
+
+	// HoldingDays Days with non-zero market value or quantity.
+	HoldingDays int64 `json:"holdingDays"`
+
+	// Id Composite FIGI, or "$CASH" for the cash bucket. This is the value to pass in the `securities` filter.
+	Id       string             `json:"id"`
+	LastHeld openapi_types.Date `json:"lastHeld"`
+	Ticker   string             `json:"ticker"`
+}
+
 // PortfolioStatistic defines model for PortfolioStatistic.
 type PortfolioStatistic struct {
 	// Format How the value should be rendered. Percent values are decimal (0.1147 = 11.47%).
@@ -1327,6 +1350,9 @@ type TransactionsResponse struct {
 // PortfolioSlug defines model for PortfolioSlug.
 type PortfolioSlug = string
 
+// SecuritiesFilter defines model for SecuritiesFilter.
+type SecuritiesFilter = string
+
 // BadRequest RFC 7807 Problem Details.
 type BadRequest = Problem
 
@@ -1351,6 +1377,12 @@ type Unauthorized = Problem
 
 // UnprocessableEntity RFC 7807 Problem Details.
 type UnprocessableEntity = Problem
+
+// GetPortfolioDrawdownsParams defines parameters for GetPortfolioDrawdowns.
+type GetPortfolioDrawdownsParams struct {
+	// Securities Comma-separated security ids (composite FIGI, or "$CASH") from `/portfolios/{slug}/securities`. When present, portfolioValue becomes the compounded daily contribution of these securities to portfolio return. Duplicate ids are ignored; an id the portfolio never held responds 422. Omitted or empty means unfiltered.
+	Securities *SecuritiesFilter `form:"securities,omitempty" json:"securities,omitempty"`
+}
 
 // GetPortfolioHoldingsImpactParams defines parameters for GetPortfolioHoldingsImpact.
 type GetPortfolioHoldingsImpactParams struct {
@@ -1392,6 +1424,9 @@ type GetPortfolioPerformanceParams struct {
 
 	// Resolution Downsample target. `daily` (default) or `weekly`/`monthly` for coarser series.
 	Resolution *GetPortfolioPerformanceParamsResolution `form:"resolution,omitempty" json:"resolution,omitempty"`
+
+	// Securities Comma-separated security ids (composite FIGI, or "$CASH") from `/portfolios/{slug}/securities`. When present, portfolioValue becomes the compounded daily contribution of these securities to portfolio return. Duplicate ids are ignored; an id the portfolio never held responds 422. Omitted or empty means unfiltered.
+	Securities *SecuritiesFilter `form:"securities,omitempty" json:"securities,omitempty"`
 }
 
 // GetPortfolioPerformanceParamsResolution defines parameters for GetPortfolioPerformance.
