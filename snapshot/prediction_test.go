@@ -63,13 +63,19 @@ var _ = Describe("Prediction", func() {
 		Expect(*p.Transactions[1].Price).To(BeNumerically("==", 400))
 		Expect(p.Transactions[1].Justification).To(BeNil())
 
+		// Weights are shares of the whole portfolio (103,000 at the end of
+		// the fixture's run), so the 87,000 of cash is part of the divisor.
 		Expect(p.Holdings).To(HaveLen(2))
 		Expect(p.Holdings[0].Ticker).To(Equal("QQQ"))
 		Expect(p.Holdings[0].MarketValue).To(BeNumerically("==", 12000))
-		Expect(p.Holdings[0].Weight).To(BeNumerically("~", 0.75, 1e-9))
+		Expect(p.Holdings[0].Weight).To(BeNumerically("~", 12000.0/103000, 1e-9))
 		Expect(p.Holdings[1].Ticker).To(Equal("SHV"))
-		Expect(p.Holdings[1].Weight).To(BeNumerically("~", 0.25, 1e-9))
+		Expect(p.Holdings[1].Weight).To(BeNumerically("~", 4000.0/103000, 1e-9))
 		Expect(p.TotalMarketValue).To(BeNumerically("==", 16000))
+		Expect(p.PortfolioValue).NotTo(BeNil())
+		Expect(*p.PortfolioValue).To(BeNumerically("==", 103000))
+		Expect(p.Cash).NotTo(BeNil())
+		Expect(*p.Cash).To(BeNumerically("==", 87000))
 
 		Expect(p.Annotations).To(HaveLen(2))
 		Expect(p.Annotations[0].Key).To(Equal("reason"))
@@ -78,6 +84,44 @@ var _ = Describe("Prediction", func() {
 		Expect(p.Annotations[1].Value).To(Equal("high"))
 	})
 
+	It("weighs a short against the whole portfolio instead of inflating the longs", func() {
+		// With a 6,000 short, the positions sum to 10,000. Dividing by that
+		// would put QQQ at 120%; against the 103,000 portfolio it is 11.65%
+		// and the short is negative.
+		exec(`INSERT INTO predicted_holdings VALUES ('XYZ', '', -10, -6000)`)
+
+		r, err := snapshot.Open(path)
+		Expect(err).NotTo(HaveOccurred())
+		defer r.Close()
+
+		p, err := r.Prediction(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+
+		weights := map[string]float64{}
+		for _, h := range p.Holdings {
+			weights[h.Ticker] = h.Weight
+		}
+		Expect(weights["QQQ"]).To(BeNumerically("~", 12000.0/103000, 1e-9))
+		Expect(weights["SHV"]).To(BeNumerically("~", 4000.0/103000, 1e-9))
+		Expect(weights["XYZ"]).To(BeNumerically("~", -6000.0/103000, 1e-9))
+		Expect(p.TotalMarketValue).To(BeNumerically("==", 10000))
+		Expect(*p.Cash).To(BeNumerically("==", 93000))
+	})
+
+	It("falls back to the summed position values when the snapshot has no portfolio value", func() {
+		exec(`DELETE FROM perf_data`)
+
+		r, err := snapshot.Open(path)
+		Expect(err).NotTo(HaveOccurred())
+		defer r.Close()
+
+		p, err := r.Prediction(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(p.Holdings[0].Weight).To(BeNumerically("~", 0.75, 1e-9))
+		Expect(p.Holdings[1].Weight).To(BeNumerically("~", 0.25, 1e-9))
+		Expect(p.PortfolioValue).To(BeNil())
+		Expect(p.Cash).To(BeNil())
+	})
 	It("returns an empty annotations list when the strategy recorded none", func() {
 		exec(`DELETE FROM predicted_annotations`)
 		r, err := snapshot.Open(path)

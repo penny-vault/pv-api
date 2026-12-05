@@ -1148,7 +1148,11 @@ type PredictedHolding struct {
 	Quantity    float64 `json:"quantity"`
 	Ticker      string  `json:"ticker"`
 
-	// Weight marketValue / totalMarketValue, ignoring cash. 0 when totalMarketValue is 0.
+	// Weight marketValue / portfolioValue: the position's share of the whole
+	// portfolio, cash included, so short positions are negative and
+	// longs are not inflated by them. Falls back to marketValue /
+	// totalMarketValue when the snapshot has no portfolio value. 0 when
+	// the divisor is 0.
 	Weight float64 `json:"weight"`
 }
 
@@ -1178,15 +1182,25 @@ type PredictionResponse struct {
 	// run, in recording order. Empty when the strategy recorded none.
 	Annotations []PredictionAnnotation `json:"annotations"`
 
+	// Cash Cash after the predicted trades: portfolioValue minus
+	// totalMarketValue. Null when portfolioValue is null.
+	Cash *float64 `json:"cash,omitempty"`
+
 	// Date Next scheduled trade date after the backtest window ends.
 	Date openapi_types.Date `json:"date"`
 
 	// Holdings Positions the portfolio would hold after the predicted trades
-	// execute, sorted by ticker then FIGI. Cash is not listed; it is
-	// the remainder.
+	// execute, sorted by ticker then FIGI. Cash is not listed here; see
+	// `cash`.
 	Holdings []PredictedHolding `json:"holdings"`
 
-	// TotalMarketValue Sum of the predicted holdings' market values (cash excluded).
+	// PortfolioValue Total portfolio value, cash included, at the end of the backtest.
+	// The predicted trades execute at the same closing prices, which
+	// only exchanges cash for positions, so this is also the value after
+	// them. Null when the snapshot has no portfolio value.
+	PortfolioValue *float64 `json:"portfolioValue,omitempty"`
+
+	// TotalMarketValue Sum of the predicted holdings' market values (cash excluded; shorts count as negative).
 	TotalMarketValue float64 `json:"totalMarketValue"`
 
 	// Transactions Orders the strategy would place on `date`. Empty means the strategy would not trade.

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /portfolios/{slug}/prediction` returns `portfolioValue` and `cash`, the
+  whole portfolio's value and the cash left after the predicted trades.
+
+### Fixed
+- Predicted holding weights are a share of the whole portfolio, cash
+  included, so a short position no longer inflates the other weights past
+  100%.
+
 ## [3.4.1] - 2026-12-04
 
 ### Fixed
