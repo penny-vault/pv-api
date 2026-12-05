@@ -140,6 +140,12 @@ func BuildTestSnapshot(path string) error {
 		`INSERT INTO metrics VALUES ('2024-01-08', 'Beta', '1yr', 0.88)`,
 		`INSERT INTO metrics VALUES ('2024-01-08', 'WinRate', 'since_inception', 0.62)`,
 		`INSERT INTO metrics VALUES ('2024-01-08', 'TaxCostRatio', 'since_inception', 0.015)`,
+		// pvbt writes NaN metrics as NULL (e.g. ProfitFactor with no closed
+		// trades). The older non-NULL row must not leak through as current.
+		`INSERT INTO metrics VALUES ('2024-01-05', 'ProfitFactor', 'since_inception', 2.5)`,
+		`INSERT INTO metrics VALUES ('2024-01-08', 'ProfitFactor', 'since_inception', NULL)`,
+		`INSERT INTO metrics VALUES ('2024-01-05', 'ProfitFactor', '1yr', 2.5)`,
+		`INSERT INTO metrics VALUES ('2024-01-08', 'ProfitFactor', '1yr', NULL)`,
 
 		// pvbt return metrics — every trailing-returns cell is sourced from
 		// these rows. The fixture is 5 trading days, so only ytd /

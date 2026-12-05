@@ -105,6 +105,14 @@ var _ = Describe("Metrics", func() {
 		Expect(result.Advanced).To(BeNil())
 	})
 
+	It("omits a metric whose latest value is NULL instead of using an older value", func() {
+		result, err := r.Metrics(ctx, []string{"since_inception", "1yr"}, []string{"ProfitFactor", "WinRate"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result.Trade).NotTo(BeNil())
+		Expect(*result.Trade).NotTo(HaveKey("ProfitFactor"))
+		Expect(*result.Trade).To(HaveKey("WinRate"))
+	})
+
 	It("falls back to since_inception when all requested windows are invalid", func() {
 		result, err := r.Metrics(ctx, []string{"bogus", "alsoBogus"}, []string{"Sharpe"})
 		Expect(err).NotTo(HaveOccurred())

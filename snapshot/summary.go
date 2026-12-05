@@ -49,7 +49,8 @@ func (r *Reader) Summary(ctx context.Context) (*openapi.PortfolioSummary, error)
 }
 
 // readMetric returns the value of the full-window metric for any of the given names
-// and a found flag (false when absent). Accepts aliases to support both legacy
+// and a found flag (false when absent, or when the latest value is NULL because
+// pvbt stores NaN metrics as NULL). Accepts aliases to support both legacy
 // snake_case names (window='full') and pvbt PascalCase names (window='since_inception').
 func (r *Reader) readMetric(ctx context.Context, name string, aliases ...string) (float64, bool, error) {
 	allNames := append([]string{name}, aliases...)
@@ -59,7 +60,7 @@ func (r *Reader) readMetric(ctx context.Context, name string, aliases ...string)
 		ph[i] = "?"
 		args[i] = n
 	}
-	var v float64
+	var v sql.NullFloat64
 	err := r.db.QueryRowContext(ctx,
 		fmt.Sprintf(`SELECT value FROM metrics WHERE name IN (%s) AND window IN ('full','since_inception') ORDER BY date DESC LIMIT 1`,
 			strings.Join(ph, ",")), args...).Scan(&v)
@@ -69,5 +70,8 @@ func (r *Reader) readMetric(ctx context.Context, name string, aliases ...string)
 	if err != nil {
 		return 0, false, fmt.Errorf("read metric %s: %w", name, err)
 	}
-	return v, true, nil
+	if !v.Valid {
+		return 0, false, nil
+	}
+	return v.Float64, true, nil
 }

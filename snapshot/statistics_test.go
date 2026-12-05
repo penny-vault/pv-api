@@ -48,6 +48,28 @@ var _ = Describe("Statistics", func() {
 		Expect(*byLabel["Win Rate"]).To(BeNumerically("~", 0.62, 0.001))
 
 		// Metrics absent from the fixture surface as nil so the UI can render "--".
+		Expect(byLabel).To(HaveKeyWithValue("Information Ratio", BeNil()))
+	})
+
+	It("returns nil for a metric whose latest value is NULL without failing the other rows", func() {
+		// The fixture's latest ProfitFactor row is NULL (pvbt stores NaN as
+		// NULL) with an older non-NULL row behind it.
+		path := filepath.Join(GinkgoT().TempDir(), "f.sqlite")
+		Expect(snapshot.BuildTestSnapshot(path)).To(Succeed())
+		r, err := snapshot.Open(path)
+		Expect(err).NotTo(HaveOccurred())
+		defer r.Close()
+
+		stats, err := r.Statistics(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+
+		byLabel := map[string]*float64{}
+		for _, s := range stats {
+			byLabel[s.Label] = s.Value
+		}
 		Expect(byLabel).To(HaveKeyWithValue("Profit Factor", BeNil()))
+		Expect(byLabel["Sharpe Ratio"]).NotTo(BeNil())
+		Expect(byLabel["Win Rate"]).NotTo(BeNil())
+		Expect(*byLabel["Win Rate"]).To(BeNumerically("~", 0.62, 0.001))
 	})
 })

@@ -17,6 +17,7 @@ package snapshot
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 
@@ -238,14 +239,20 @@ func (r *Reader) queryMetricRows(ctx context.Context, names, windows []string) (
 	result := make(map[string]map[string]float64)
 	for rows.Next() {
 		var name, window string
-		var value float64
+		var value sql.NullFloat64
 		if err := rows.Scan(&name, &window, &value); err != nil {
 			return nil, fmt.Errorf("scan metric row: %w", err)
+		}
+		// pvbt stores NaN as NULL; a NULL latest value means "no current
+		// value" and the cell is omitted rather than falling back to an
+		// older row.
+		if !value.Valid {
+			continue
 		}
 		if result[name] == nil {
 			result[name] = make(map[string]float64)
 		}
-		result[name][window] = value
+		result[name][window] = value.Float64
 	}
 	return result, rows.Err()
 }
