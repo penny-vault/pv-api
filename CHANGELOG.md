@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-12-04
+
+### Fixed
+- Portfolio statistics, summary and metrics no longer fail when a metric has
+  no value (e.g. Profit Factor before any position is sold); it shows as empty.
+
 ## [3.4.0] - 2026-12-03
 
 ### Added
@@ -272,6 +278,7 @@ nothing from 0.1.0 carries forward; treat this as a new product.
 - Tests for postgresql schema and functions
 
 [Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.4.0...HEAD
+[3.4.1]: https://github.com/penny-vault/pv-api/compare/v3.4.0...v3.4.1
 [3.4.0]: https://github.com/penny-vault/pv-api/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/penny-vault/pv-api/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/penny-vault/pv-api/compare/v3.1.2...v3.2.0
