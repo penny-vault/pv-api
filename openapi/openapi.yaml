@@ -1782,7 +1782,12 @@ components:
         weight:
           type: number
           format: double
-          description: marketValue / totalMarketValue, ignoring cash. 0 when totalMarketValue is 0.
+          description: |
+            marketValue / portfolioValue: the position's share of the whole
+            portfolio, cash included, so short positions are negative and
+            longs are not inflated by them. Falls back to marketValue /
+            totalMarketValue when the snapshot has no portfolio value. 0 when
+            the divisor is 0.
 
     PredictionAnnotation:
       type: object
@@ -1810,14 +1815,30 @@ components:
           type: array
           description: |
             Positions the portfolio would hold after the predicted trades
-            execute, sorted by ticker then FIGI. Cash is not listed; it is
-            the remainder.
+            execute, sorted by ticker then FIGI. Cash is not listed here; see
+            `cash`.
           items:
             $ref: '#/components/schemas/PredictedHolding'
         totalMarketValue:
           type: number
           format: double
-          description: Sum of the predicted holdings' market values (cash excluded).
+          description: Sum of the predicted holdings' market values (cash excluded; shorts count as negative).
+        portfolioValue:
+          type: number
+          format: double
+          nullable: true
+          description: |
+            Total portfolio value, cash included, at the end of the backtest.
+            The predicted trades execute at the same closing prices, which
+            only exchanges cash for positions, so this is also the value after
+            them. Null when the snapshot has no portfolio value.
+        cash:
+          type: number
+          format: double
+          nullable: true
+          description: |
+            Cash after the predicted trades: portfolioValue minus
+            totalMarketValue. Null when portfolioValue is null.
         annotations:
           type: array
           description: |

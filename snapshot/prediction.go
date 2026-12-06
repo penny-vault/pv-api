@@ -128,12 +128,47 @@ func (r *Reader) readPredictedHoldings(ctx context.Context, out *openapi.Predict
 	}
 
 	out.TotalMarketValue = total
-	if total > 0 {
+
+	// Weigh each position against the whole portfolio, cash included.
+	// Dividing by the summed position values instead leaves cash out and
+	// nets shorts against longs, so any short inflates every long's weight.
+	// The predicted trades execute at the closing prices the run ended on,
+	// which only exchanges cash for positions, so the last recorded equity
+	// is also the equity after them.
+	divisor := total
+
+	equity, err := r.latestPortfolioValue(ctx)
+	if err != nil {
+		return err
+	}
+	if equity != nil {
+		cash := *equity - total
+		out.PortfolioValue = equity
+		out.Cash = &cash
+		divisor = *equity
+	}
+
+	if divisor > 0 {
 		for i := range out.Holdings {
-			out.Holdings[i].Weight = out.Holdings[i].MarketValue / total
+			out.Holdings[i].Weight = out.Holdings[i].MarketValue / divisor
 		}
 	}
 	return nil
+}
+
+// latestPortfolioValue returns the most recent portfolio equity in
+// perf_data, or nil when the snapshot has none.
+func (r *Reader) latestPortfolioValue(ctx context.Context) (*float64, error) {
+	var v float64
+	err := r.db.QueryRowContext(ctx,
+		`SELECT value FROM perf_data WHERE `+portfolioValueClause+` ORDER BY date DESC LIMIT 1`).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("latest portfolio value: %w", err)
+	}
+	return &v, nil
 }
 
 // readPredictedAnnotations reads the predicted_annotations table (pvbt
