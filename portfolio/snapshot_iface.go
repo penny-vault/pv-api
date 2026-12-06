@@ -63,7 +63,16 @@ type SnapshotReader interface {
 	Transactions(ctx context.Context, filter SnapshotTxFilter) (*openapi.TransactionsResponse, error)
 	Metrics(ctx context.Context, windows, metrics []string) (*openapi.PortfolioMetrics, error)
 	Prediction(ctx context.Context) (*openapi.PredictionResponse, error)
+	// TargetAllocation fills every field except RunId, NextTradeDate and the
+	// item names, which come from outside the snapshot.
+	TargetAllocation(ctx context.Context) (*openapi.TargetAllocationResponse, error)
 	Close() error
+}
+
+// SecurityNamer resolves composite FIGIs to security names. FIGIs it does
+// not know are absent from the result.
+type SecurityNamer interface {
+	SecurityNames(ctx context.Context, figis []string) (map[string]string, error)
 }
 
 // SnapshotTxFilter mirrors snapshot.TransactionFilter for the portfolio

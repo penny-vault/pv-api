@@ -56,7 +56,7 @@ Goes through the existing `readSnapshot` skeleton, so the status behavior matche
 | `runId` | uuid | yes | no | The `backtest_runs` row whose `snapshot_path` is the portfolio's current snapshot |
 | `allocationId` | string | yes | no | See [allocationId](#allocationid) |
 | `items` | `TargetAllocationItem[]` | yes | no | Sorted by weight descending, then by ticker |
-| `cashWeight` | double | yes | no | 1 minus the sum of item weights (targets), or cash market value divided by equity (post-trade fallback) |
+| `cashWeight` | double | yes | no | 1 minus the sum of item weights, for both sources |
 | `nextTradeDate` | date | yes | yes | `PredictionResponse.date`, or null when the snapshot has no prediction |
 | `weightSource` | `TargetWeightSource` enum: `target` \| `postTrade` | yes | no | `target` when the weights are the strategy's saved targets; `postTrade` for snapshots from pvbt releases that predate target saving |
 
@@ -96,7 +96,7 @@ pv-api bumps the pvbt dependency once that release is out and reads the table by
 1. Find the latest batch that contains a buy or sell: `SELECT MAX(batch_id) FROM transactions WHERE type IN ('buy','sell')`, then read that batch's `date`. Annotation-only "hold" batches are ignored because they don't change what the strategy wants held.
 2. Read `positions_daily` on that date. These rows are the post-trade positions at that day's close, the price the batch traded at.
 3. Divide by equity: the `perf_data` portfolio equity on that date, falling back to the sum of `positions_daily` values (the same fallback `holdingsHistoryBatch` uses).
-4. Split off the `$CASH` row as `cashWeight`. The other rows become `items`.
+4. The non-`$CASH` rows become `items`. `cashWeight` is 1 minus their sum, so the weights add up to 1 even when recorded equity and the summed positions differ by rounding.
 
 If neither source yields a batch, return `ErrNotFound`, which the handler turns into a 404. Neither path ever reads the end-of-backtest `holdings` table, which has drifted from the targets.
 

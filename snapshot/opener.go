@@ -51,6 +51,17 @@ func (a readerAdapter) Prediction(ctx context.Context) (*openapi.PredictionRespo
 	return resp, err
 }
 
+func (a readerAdapter) TargetAllocation(ctx context.Context) (*openapi.TargetAllocationResponse, error) {
+	alloc, err := a.Reader.TargetAllocation(ctx)
+	if errors.Is(err, ErrNotFound) {
+		return nil, portfolio.ErrSnapshotNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return alloc.ToAPI(), nil
+}
+
 func (a readerAdapter) HoldingsImpact(ctx context.Context, slug string, topN int) (*openapi.HoldingsImpactResponse, error) {
 	resp, err := a.Reader.HoldingsImpact(ctx, slug, topN)
 	if errors.Is(err, ErrNotFound) {

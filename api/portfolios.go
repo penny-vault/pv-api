@@ -43,6 +43,7 @@ func RegisterPortfolioRoutes(r fiber.Router) {
 	r.Get("/portfolios/:slug/securities", stubPortfolio)
 	r.Get("/portfolios/:slug/holdings/:date", stubPortfolio)
 	r.Get("/portfolios/:slug/prediction", stubPortfolio)
+	r.Get("/portfolios/:slug/target-allocation", stubPortfolio)
 	r.Post("/portfolios/:slug/upgrade", stubPortfolio)
 	r.Post("/portfolios/:slug/run", stubPortfolio)
 	r.Post("/portfolios/:slug/email-summary", stubPortfolio) // real path: RegisterAlertRoutesWith
@@ -69,6 +70,7 @@ func RegisterPortfolioRoutesWith(r fiber.Router, h *portfolio.Handler) {
 	r.Get("/portfolios/:slug/holdings-impact", h.HoldingsImpact)
 	r.Get("/portfolios/:slug/securities", h.Securities)
 	r.Get("/portfolios/:slug/prediction", h.Prediction)
+	r.Get("/portfolios/:slug/target-allocation", h.TargetAllocation)
 	r.Get("/portfolios/:slug/performance", h.Performance)
 	r.Get("/portfolios/:slug/transactions", h.Transactions)
 	r.Post("/portfolios/:slug/upgrade", h.Upgrade)

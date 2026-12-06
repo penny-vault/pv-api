@@ -149,6 +149,9 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 		if conf.SnapshotsDir != "" {
 			portfolioHandler.WithSnapshotsDir(conf.SnapshotsDir)
 		}
+		if conf.PVDataPool != nil {
+			portfolioHandler.WithSecurityNames(PVDataSecurities{Pool: conf.PVDataPool})
+		}
 		RegisterPortfolioRoutesWith(protected, portfolioHandler)
 		alertStore := alert.NewPoolStore(conf.Pool)
 		alertHandler := alert.NewAlertHandlerWithChecker(portfolioStore, alertStore, conf.AlertChecker, conf.UnsubscribeSecret)

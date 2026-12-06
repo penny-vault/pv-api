@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -755,6 +756,7 @@ type fakeSnapshotReader struct {
 	summary          *openapi.PortfolioSummary
 	metrics          *openapi.PortfolioMetrics
 	prediction       *openapi.PredictionResponse
+	targetAllocation *openapi.TargetAllocationResponse
 	holdingsImpactFn func(ctx context.Context, slug string, topN int) (*openapi.HoldingsImpactResponse, error)
 	drawdownsFn      func(ctx context.Context, securities []string, measure openapi.DrawdownMeasure) ([]openapi.Drawdown, error)
 	performanceFn    func(ctx context.Context, slug string, from, to *time.Time, securities []string) (*openapi.PortfolioPerformance, error)
@@ -812,6 +814,15 @@ func (f *fakeSnapshotReader) Prediction(_ context.Context) (*openapi.PredictionR
 		return nil, portfolio.ErrSnapshotNotFound
 	}
 	return f.prediction, nil
+}
+func (f *fakeSnapshotReader) TargetAllocation(_ context.Context) (*openapi.TargetAllocationResponse, error) {
+	if f.targetAllocation == nil {
+		return nil, portfolio.ErrSnapshotNotFound
+	}
+	// Return a copy so the handler's in-place edits do not leak between requests.
+	out := *f.targetAllocation
+	out.Items = append([]openapi.TargetAllocationItem(nil), f.targetAllocation.Items...)
+	return &out, nil
 }
 func (f *fakeSnapshotReader) HoldingsImpact(ctx context.Context, slug string, topN int) (*openapi.HoldingsImpactResponse, error) {
 	if f.holdingsImpactFn != nil {
@@ -1175,6 +1186,140 @@ var _ = Describe("Handler.Prediction", func() {
 		req := httptest.NewRequest("GET", "/portfolios/s1/prediction", nil)
 		resp, err := app.Test(req)
 		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(fiber.StatusNotFound))
+	})
+})
+
+type fakeSecurityNamer struct {
+	names map[string]string
+	err   error
+}
+
+func (f fakeSecurityNamer) SecurityNames(_ context.Context, _ []string) (map[string]string, error) {
+	return f.names, f.err
+}
+
+var _ = Describe("Handler.TargetAllocation", func() {
+	var (
+		app         *fiber.App
+		store       *fakeStore
+		reader      *fakeSnapshotReader
+		handler     *portfolio.Handler
+		portfolioID uuid.UUID
+		runID       uuid.UUID
+		sub         = "auth0|owner"
+		path        = "/fake/snap.sqlite"
+		qqqFigi     = "BBG000BDTF76"
+	)
+
+	get := func(slug string) (*http.Response, []byte) {
+		req := httptest.NewRequest("GET", "/portfolios/"+slug+"/target-allocation", nil)
+		resp, err := app.Test(req)
+		Expect(err).NotTo(HaveOccurred())
+		body, _ := io.ReadAll(resp.Body)
+		return resp, body
+	}
+
+	BeforeEach(func() {
+		portfolioID = uuid.Must(uuid.NewV7())
+		runID = uuid.Must(uuid.NewV7())
+		olderRun := uuid.Must(uuid.NewV7())
+		olderPath := "/fake/older.sqlite"
+
+		store = &fakeStore{runs: map[uuid.UUID][]portfolio.Run{
+			portfolioID: {
+				{ID: olderRun, PortfolioID: portfolioID, Status: "success", SnapshotPath: &olderPath},
+				{ID: runID, PortfolioID: portfolioID, Status: "success", SnapshotPath: &path},
+			},
+		}}
+		store.rows = []portfolio.Portfolio{{
+			ID: portfolioID, OwnerSub: sub, Slug: "s1",
+			Status: portfolio.StatusReady, SnapshotPath: &path,
+		}}
+		reader = &fakeSnapshotReader{
+			targetAllocation: &openapi.TargetAllocationResponse{
+				AsOf:         openapi_types.Date{Time: time.Date(2024, 1, 11, 0, 0, 0, 0, time.UTC)},
+				AllocationId: "p1-0123456789abcdef",
+				Items: []openapi.TargetAllocationItem{
+					{Ticker: "QQQ", Figi: &qqqFigi, Weight: 0.6},
+					{Ticker: "XYZ", Weight: 0.3},
+				},
+				CashWeight:   0.1,
+				WeightSource: openapi.PostTrade,
+			},
+		}
+		opener := &fakeSnapshotOpener{readers: map[string]portfolio.SnapshotReader{path: reader}}
+		app = fiber.New(fiber.Config{JSONEncoder: sonic.Marshal, JSONDecoder: sonic.Unmarshal})
+		app.Use(func(c fiber.Ctx) error {
+			c.Locals(types.AuthSubjectKey{}, sub)
+			return c.Next()
+		})
+		handler = portfolio.NewHandler(store, &fakeStrategyStore{}, opener, &countingDispatcher{runID: uuid.Must(uuid.NewV7())}, nil, nil, strategy.EphemeralOptions{})
+		app.Get("/portfolios/:slug/target-allocation", handler.TargetAllocation)
+	})
+
+	It("returns the allocation with run id, next trade date and names filled in", func() {
+		handler.WithSecurityNames(fakeSecurityNamer{names: map[string]string{qqqFigi: "Invesco QQQ Trust"}})
+		reader.prediction = &openapi.PredictionResponse{
+			Date: openapi_types.Date{Time: time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)},
+		}
+
+		resp, body := get("s1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
+
+		var got openapi.TargetAllocationResponse
+		Expect(sonic.Unmarshal(body, &got)).To(Succeed())
+		Expect(got.RunId).To(Equal(runID))
+		Expect(got.AllocationId).To(Equal("p1-0123456789abcdef"))
+		Expect(got.AsOf.Format("2006-01-02")).To(Equal("2024-01-11"))
+		Expect(got.NextTradeDate).NotTo(BeNil())
+		Expect(got.NextTradeDate.Format("2006-01-02")).To(Equal("2024-02-29"))
+		Expect(got.WeightSource).To(Equal(openapi.PostTrade))
+		Expect(got.CashWeight).To(BeNumerically("==", 0.1))
+		Expect(got.Items).To(HaveLen(2))
+		Expect(*got.Items[0].Name).To(Equal("Invesco QQQ Trust"))
+		Expect(got.Items[1].Name).To(BeNil())
+	})
+
+	It("emits null for nextTradeDate, figi and name rather than omitting them", func() {
+		resp, body := get("s1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
+
+		var raw map[string]any
+		Expect(sonic.Unmarshal(body, &raw)).To(Succeed())
+		Expect(raw).To(HaveKeyWithValue("nextTradeDate", BeNil()))
+		item := raw["items"].([]any)[1].(map[string]any)
+		Expect(item).To(HaveKeyWithValue("figi", BeNil()))
+		Expect(item).To(HaveKeyWithValue("name", BeNil()))
+	})
+
+	It("leaves names null when the lookup fails", func() {
+		handler.WithSecurityNames(fakeSecurityNamer{err: errors.New("pv-data down")})
+
+		resp, body := get("s1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
+		var got openapi.TargetAllocationResponse
+		Expect(sonic.Unmarshal(body, &got)).To(Succeed())
+		Expect(got.Items[0].Name).To(BeNil())
+	})
+
+	It("returns 202 while the portfolio is recalculating", func() {
+		store.rows[0].Status = portfolio.StatusPending
+		store.rows[0].SnapshotPath = nil
+
+		resp, _ := get("s1")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusAccepted))
+	})
+
+	It("returns 404 for an unknown portfolio", func() {
+		resp, _ := get("nope")
+		Expect(resp.StatusCode).To(Equal(fiber.StatusNotFound))
+	})
+
+	It("returns 404 when the snapshot has no trade batch", func() {
+		reader.targetAllocation = nil
+
+		resp, _ := get("s1")
 		Expect(resp.StatusCode).To(Equal(fiber.StatusNotFound))
 	})
 })

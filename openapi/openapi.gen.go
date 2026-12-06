@@ -38,6 +38,45 @@ func (e AlertFrequency) Valid() bool {
 	}
 }
 
+// Defines values for DeviceEnvironment.
+const (
+	Production DeviceEnvironment = "production"
+	Sandbox    DeviceEnvironment = "sandbox"
+)
+
+// Valid indicates whether the value is a known member of the DeviceEnvironment enum.
+func (e DeviceEnvironment) Valid() bool {
+	switch e {
+	case Production:
+		return true
+	case Sandbox:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DevicePlatform.
+const (
+	Ios    DevicePlatform = "ios"
+	Ipados DevicePlatform = "ipados"
+	Macos  DevicePlatform = "macos"
+)
+
+// Valid indicates whether the value is a known member of the DevicePlatform enum.
+func (e DevicePlatform) Valid() bool {
+	switch e {
+	case Ios:
+		return true
+	case Ipados:
+		return true
+	case Macos:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DrawdownMeasure.
 const (
 	DrawdownMeasureContribution DrawdownMeasure = "contribution"
@@ -206,6 +245,24 @@ func (e StrategyInstallState) Valid() bool {
 	case Pending:
 		return true
 	case Ready:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TargetWeightSource.
+const (
+	PostTrade TargetWeightSource = "postTrade"
+	Target    TargetWeightSource = "target"
+)
+
+// Valid indicates whether the value is a known member of the TargetWeightSource enum.
+func (e TargetWeightSource) Valid() bool {
+	switch e {
+	case PostTrade:
+		return true
+	case Target:
 		return true
 	default:
 		return false
@@ -636,6 +693,40 @@ type BacktestRun struct {
 	Status    RunStatus    `json:"status"`
 }
 
+// Device defines model for Device.
+type Device struct {
+	AppVersion string    `json:"appVersion"`
+	CreatedAt  time.Time `json:"createdAt"`
+
+	// Environment APNs environment the token was issued for.
+	Environment DeviceEnvironment `json:"environment"`
+	LastSeenAt  time.Time         `json:"lastSeenAt"`
+	Locale      string            `json:"locale"`
+	Platform    DevicePlatform    `json:"platform"`
+
+	// Token APNs device token, lowercase hex.
+	Token string `json:"token"`
+}
+
+// DeviceEnvironment APNs environment the token was issued for.
+type DeviceEnvironment string
+
+// DevicePlatform defines model for DevicePlatform.
+type DevicePlatform string
+
+// DeviceRegistration defines model for DeviceRegistration.
+type DeviceRegistration struct {
+	AppVersion string `json:"appVersion"`
+
+	// Environment APNs environment the token was issued for.
+	Environment DeviceEnvironment `json:"environment"`
+	Locale      string            `json:"locale"`
+	Platform    DevicePlatform    `json:"platform"`
+
+	// Token APNs device token as a hex string.
+	Token string `json:"token"`
+}
+
 // Drawdown defines model for Drawdown.
 type Drawdown struct {
 	// Days Trading days from start to recovery (or end of series if unrecovered).
@@ -788,6 +879,25 @@ type MetricFormat string
 // Other metrics carry pvbt's documented units.
 type MetricGroup map[string][]*float64
 
+// NotificationPreferences defines model for NotificationPreferences.
+type NotificationPreferences struct {
+	// AllocationChanged Notify when a scheduled run produces a new allocation.
+	AllocationChanged bool `json:"allocationChanged"`
+
+	// RunFailed Notify when a portfolio's scheduled run starts failing.
+	RunFailed bool `json:"runFailed"`
+
+	// UpcomingTrades Notify the evening before the strategy's next trade date when it will trade.
+	UpcomingTrades bool `json:"upcomingTrades"`
+}
+
+// NotificationPreferencesPatch All fields optional; omit any field you do not want to change.
+type NotificationPreferencesPatch struct {
+	AllocationChanged *bool `json:"allocationChanged,omitempty"`
+	RunFailed         *bool `json:"runFailed,omitempty"`
+	UpcomingTrades    *bool `json:"upcomingTrades,omitempty"`
+}
+
 // PerformancePoint defines model for PerformancePoint.
 type PerformancePoint struct {
 	// BenchmarkValue Normalized to start at the portfolio's opening value.
@@ -828,9 +938,15 @@ type Portfolio struct {
 	LastRunAt   *time.Time `json:"lastRunAt,omitempty"`
 
 	// MaxDrawDown Worst peak-to-trough drawdown over the inception window, as a negative decimal fraction. Null until a run has succeeded.
-	MaxDrawDown *float64               `json:"maxDrawDown,omitempty"`
-	Name        string                 `json:"name"`
-	Parameters  map[string]interface{} `json:"parameters"`
+	MaxDrawDown *float64 `json:"maxDrawDown,omitempty"`
+	Name        string   `json:"name"`
+
+	// NextRunAt When the strategy's rebalance schedule next fires: the same day
+	// `/prediction` reports, at the schedule's time of day. Null when
+	// the portfolio has an end date, or the strategy has no usable
+	// schedule.
+	NextRunAt  *time.Time             `json:"nextRunAt,omitempty"`
+	Parameters map[string]interface{} `json:"parameters"`
 
 	// PresetName Name of the matched strategy preset, or null when parameters did not match a preset.
 	PresetName *string `json:"presetName,omitempty"`
@@ -917,9 +1033,15 @@ type PortfolioCreated struct {
 	LastRunAt   *time.Time `json:"lastRunAt,omitempty"`
 
 	// MaxDrawDown Worst peak-to-trough drawdown over the inception window, as a negative decimal fraction. Null until a run has succeeded.
-	MaxDrawDown *float64               `json:"maxDrawDown,omitempty"`
-	Name        string                 `json:"name"`
-	Parameters  map[string]interface{} `json:"parameters"`
+	MaxDrawDown *float64 `json:"maxDrawDown,omitempty"`
+	Name        string   `json:"name"`
+
+	// NextRunAt When the strategy's rebalance schedule next fires: the same day
+	// `/prediction` reports, at the schedule's time of day. Null when
+	// the portfolio has an end date, or the strategy has no usable
+	// schedule.
+	NextRunAt  *time.Time             `json:"nextRunAt,omitempty"`
+	Parameters map[string]interface{} `json:"parameters"`
 
 	// PresetName Name of the matched strategy preset, or null when parameters did not match a preset.
 	PresetName *string `json:"presetName,omitempty"`
@@ -1352,6 +1474,53 @@ type StrategyPreset struct {
 	Parameters map[string]interface{} `json:"parameters"`
 }
 
+// TargetAllocationItem defines model for TargetAllocationItem.
+type TargetAllocationItem struct {
+	// Figi Composite FIGI, or null when unknown.
+	Figi *string `json:"figi"`
+
+	// Name Security name, or null when unknown.
+	Name   *string `json:"name"`
+	Ticker string  `json:"ticker"`
+
+	// Weight Position value divided by portfolio equity. Negative for shorts;
+	// can exceed 1 for leveraged strategies.
+	Weight float64 `json:"weight"`
+}
+
+// TargetAllocationResponse defines model for TargetAllocationResponse.
+type TargetAllocationResponse struct {
+	// AllocationId Stable identifier that changes only when the target weights
+	// change. Treat it as opaque.
+	AllocationId string `json:"allocationId"`
+
+	// AsOf Trade date this allocation took effect.
+	AsOf openapi_types.Date `json:"asOf"`
+
+	// CashWeight Cash as a fraction of equity. `items` weights plus `cashWeight`
+	// sum to 1. Negative when the allocation is leveraged.
+	CashWeight float64 `json:"cashWeight"`
+
+	// Items Sorted by weight, largest first, then by ticker.
+	Items []TargetAllocationItem `json:"items"`
+
+	// NextTradeDate The strategy's next trade date, as `/prediction` reports it; null when the snapshot has no prediction.
+	NextTradeDate *openapi_types.Date `json:"nextTradeDate"`
+
+	// RunId The backtest run that produced this allocation.
+	RunId openapi_types.UUID `json:"runId"`
+
+	// WeightSource `target`: the strategy's saved target weights. `postTrade`: weights
+	// reconstructed from the latest trade batch's post-trade positions, for
+	// snapshots written before pvbt saved targets.
+	WeightSource TargetWeightSource `json:"weightSource"`
+}
+
+// TargetWeightSource `target`: the strategy's saved target weights. `postTrade`: weights
+// reconstructed from the latest trade batch's post-trade positions, for
+// snapshots written before pvbt saved targets.
+type TargetWeightSource string
+
 // TrailingReturnRow Trailing returns for a portfolio or its benchmark. Sub-annual cells
 // (ytd, oneYear) are cumulative period returns. Multi-year cells
 // (threeYear, fiveYear, tenYear, sinceInception) are annualized (CAGR).
@@ -1514,6 +1683,9 @@ type DescribeStrategyParams struct {
 	CloneUrl string `form:"cloneUrl" json:"cloneUrl"`
 }
 
+// RegisterDeviceJSONRequestBody defines body for RegisterDevice for application/json ContentType.
+type RegisterDeviceJSONRequestBody = DeviceRegistration
+
 // CreatePortfolioJSONRequestBody defines body for CreatePortfolio for application/json ContentType.
 type CreatePortfolioJSONRequestBody = PortfolioCreateRequest
 
@@ -1528,6 +1700,9 @@ type UpdatePortfolioAlertJSONRequestBody = AlertUpdateRequest
 
 // SendPortfolioEmailSummaryJSONRequestBody defines body for SendPortfolioEmailSummary for application/json ContentType.
 type SendPortfolioEmailSummaryJSONRequestBody = EmailSummaryRequest
+
+// UpdatePortfolioNotificationPreferencesJSONRequestBody defines body for UpdatePortfolioNotificationPreferences for application/json ContentType.
+type UpdatePortfolioNotificationPreferencesJSONRequestBody = NotificationPreferencesPatch
 
 // UpgradePortfolioStrategyJSONRequestBody defines body for UpgradePortfolioStrategy for application/json ContentType.
 type UpgradePortfolioStrategyJSONRequestBody UpgradePortfolioStrategyJSONBody
