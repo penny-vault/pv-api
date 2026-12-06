@@ -32,6 +32,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/rs/zerolog/log"
 
+	"github.com/penny-vault/pv-api/marketcal"
 	"github.com/penny-vault/pv-api/openapi"
 	"github.com/penny-vault/pv-api/progress"
 	"github.com/penny-vault/pv-api/strategy"
@@ -510,6 +511,7 @@ type portfolioView struct {
 	CreatedAt          string         `json:"createdAt"`
 	UpdatedAt          string         `json:"updatedAt"`
 	LastRunAt          *string        `json:"lastRunAt"`
+	NextRunAt          *string        `json:"nextRunAt"`
 	LastError          *string        `json:"lastError"`
 	RunRetention       int            `json:"runRetention"`
 	InitialCash        *float64       `json:"initialCash"`
@@ -522,6 +524,11 @@ type portfolioView struct {
 }
 
 func toView(p Portfolio) portfolioView {
+	return toViewAt(p, time.Now())
+}
+
+// toViewAt builds the view with nextRunAt computed relative to now.
+func toViewAt(p Portfolio, now time.Time) portfolioView {
 	v := portfolioView{
 		Slug:               p.Slug,
 		Name:               p.Name,
@@ -555,11 +562,25 @@ func toView(p Portfolio) portfolioView {
 		t := p.LastRunAt.UTC().Format("2006-01-02T15:04:05Z")
 		v.LastRunAt = &t
 	}
+	if next, ok := nextRunAt(p, now); ok {
+		t := next.UTC().Format("2006-01-02T15:04:05Z")
+		v.NextRunAt = &t
+	}
 	if p.InceptionDate != nil {
 		d := p.InceptionDate.Format("2006-01-02")
 		v.InceptionDate = &d
 	}
 	return v
+}
+
+// nextRunAt returns when the portfolio's strategy next trades. ok is false
+// when the portfolio has an end date (it will not run again) or the
+// strategy has no usable schedule.
+func nextRunAt(p Portfolio, now time.Time) (time.Time, bool) {
+	if p.EndDate != nil {
+		return time.Time{}, false
+	}
+	return marketcal.NextStrategyTrade(p.StrategySchedule(), now)
 }
 
 // presetMatch returns the preset name (stored form, not kebab-cased) whose
