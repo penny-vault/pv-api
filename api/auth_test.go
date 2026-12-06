@@ -99,6 +99,24 @@ var _ = Describe("JWT middleware", func() {
 		Expect(resp.StatusCode).To(Equal(fiber.StatusUnauthorized))
 	})
 
+	// The SPA and the native apps are separate Auth0 applications sharing
+	// one API audience; their tokens differ only in azp (the client id).
+	DescribeTable("accepts tokens issued to any client of the API",
+		func(clientID string) {
+			tok, err := testJWKS.MintWithClaims("user-42", apitesting.Audience, apitesting.Issuer, time.Hour,
+				map[string]any{"azp": clientID})
+			Expect(err).NotTo(HaveOccurred())
+			req := httptest.NewRequest("GET", "/secure", nil)
+			req.Header.Set("Authorization", "Bearer "+tok)
+			resp, err := app.Test(req)
+			Expect(err).NotTo(HaveOccurred())
+			defer resp.Body.Close()
+			Expect(resp.StatusCode).To(Equal(fiber.StatusOK))
+		},
+		Entry("the web SPA", "spa-client-id"),
+		Entry("the native apps", "native-client-id"),
+	)
+
 	It("accepts a valid token", func() {
 		tok, err := testJWKS.Mint("user-42", time.Hour)
 		Expect(err).NotTo(HaveOccurred())

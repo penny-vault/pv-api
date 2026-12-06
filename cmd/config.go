@@ -36,6 +36,25 @@ type Config struct {
 	Runner            runnerConf
 	Scheduler         schedulerConf
 	Mailgun           mailgunConf
+	Push              pushConf
+}
+
+// pushConf configures push notifications to the native apps.
+type pushConf struct {
+	APNS apnsConf `mapstructure:"apns"`
+}
+
+// apnsConf holds token-based APNs credentials. Push is disabled when
+// key_file, key_id, team_id and bundle_id are all empty; setting only some
+// of them is a startup error.
+type apnsConf struct {
+	KeyFile        string `mapstructure:"key_file"`
+	KeyID          string `mapstructure:"key_id"`
+	TeamID         string `mapstructure:"team_id"`
+	BundleID       string `mapstructure:"bundle_id"`
+	ProductionHost string `mapstructure:"production_host"`
+	SandboxHost    string `mapstructure:"sandbox_host"`
+	Workers        int    `mapstructure:"workers"`
 }
 
 // dbConf holds the PostgreSQL connection string.

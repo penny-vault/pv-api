@@ -94,12 +94,13 @@ func (f *fakeRunStoreFull) UpdateRunFailed(_ context.Context, _ uuid.UUID, msg s
 type fakeNotifier struct {
 	calls  int
 	lastOK bool
+	err    error
 }
 
 func (f *fakeNotifier) NotifyRunComplete(_ context.Context, _, _ uuid.UUID, success bool) error {
 	f.calls++
 	f.lastOK = success
-	return nil
+	return f.err
 }
 
 var _ = Describe("Run orchestration", func() {
@@ -172,6 +173,42 @@ var _ = Describe("Run orchestration", func() {
 			manualPS, &fakeRunStoreFull{}, resolve).WithNotifier(manualNotifier)
 		Expect(manualRunner.Run(context.Background(), manualPS.row.ID, uuid.New(), false)).To(Succeed())
 		Expect(manualNotifier.calls).To(Equal(0))
+	})
+
+	It("calls every notifier for a scheduled run, and none for a manual run", func() {
+		snapsDir := GinkgoT().TempDir()
+
+		fixture := filepath.Join(GinkgoT().TempDir(), "fx.sqlite")
+		Expect(snapshot.BuildTestSnapshot(fixture)).To(Succeed())
+		Expect(os.Setenv("FAKESTRAT_FIXTURE", fixture)).To(Succeed())
+		DeferCleanup(func() { os.Unsetenv("FAKESTRAT_FIXTURE") })
+
+		cfg := backtest.Config{SnapshotsDir: snapsDir, RunnerMode: "host"}
+		resolve := func(_ context.Context, _, _ string) (string, func(), error) {
+			return fakeStratBin, func() {}, nil
+		}
+		newPortfolio := func() *fakePortfolioStore {
+			return &fakePortfolioStore{row: backtest.PortfolioRow{
+				ID: uuid.New(), StrategyCode: "fake", StrategyVer: "v0.0.0",
+				Parameters: map[string]any{}, Benchmark: "SPY", Status: "queued",
+			}}
+		}
+
+		email, push := &fakeNotifier{err: errors.New("mailgun down")}, &fakeNotifier{}
+		scheduledPS := newPortfolio()
+		scheduledRunner := backtest.NewRunner(cfg, &backtest.HostRunner{}, backtest.ArtifactBinary,
+			scheduledPS, &fakeRunStoreFull{}, resolve).WithNotifier(email).WithNotifier(push)
+		Expect(scheduledRunner.Run(context.Background(), scheduledPS.row.ID, uuid.New(), true)).To(Succeed())
+		Expect(email.calls).To(Equal(1))
+		Expect(push.calls).To(Equal(1), "a failing notifier must not stop the next one")
+
+		manualEmail, manualPush := &fakeNotifier{}, &fakeNotifier{}
+		manualPS := newPortfolio()
+		manualRunner := backtest.NewRunner(cfg, &backtest.HostRunner{}, backtest.ArtifactBinary,
+			manualPS, &fakeRunStoreFull{}, resolve).WithNotifier(manualEmail).WithNotifier(manualPush)
+		Expect(manualRunner.Run(context.Background(), manualPS.row.ID, uuid.New(), false)).To(Succeed())
+		Expect(manualEmail.calls).To(Equal(0))
+		Expect(manualPush.calls).To(Equal(0))
 	})
 
 	It("notifies a scheduled run's failure, but not a run interrupted by shutdown", func() {

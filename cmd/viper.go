@@ -52,6 +52,15 @@ func setViperDefaults() {
 	viper.SetDefault("mailgun.domain", "")
 	viper.SetDefault("mailgun.api_key", "")
 	viper.SetDefault("mailgun.from_address", "Penny Vault <no-reply@mg.pennyvault.com>")
+	// Every push key is registered, empty ones included, so PVAPI_PUSH_APNS_*
+	// environment variables are picked up by Unmarshal.
+	viper.SetDefault("push.apns.key_file", "")
+	viper.SetDefault("push.apns.key_id", "")
+	viper.SetDefault("push.apns.team_id", "")
+	viper.SetDefault("push.apns.bundle_id", "")
+	viper.SetDefault("push.apns.production_host", "https://api.push.apple.com")
+	viper.SetDefault("push.apns.sandbox_host", "https://api.sandbox.push.apple.com")
+	viper.SetDefault("push.apns.workers", 2)
 }
 
 func bindPFlagsToViper(cmd *cobra.Command) {

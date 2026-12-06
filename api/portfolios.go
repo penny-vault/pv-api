@@ -20,6 +20,7 @@ import (
 
 	"github.com/penny-vault/pv-api/alert"
 	"github.com/penny-vault/pv-api/portfolio"
+	"github.com/penny-vault/pv-api/push"
 )
 
 // RegisterPortfolioRoutes mounts every portfolio endpoint as stubs (501).
@@ -50,6 +51,11 @@ func RegisterPortfolioRoutes(r fiber.Router) {
 	r.Get("/portfolios/:slug/runs", stubPortfolio)
 	r.Get("/portfolios/:slug/runs/:runId", stubPortfolio)
 	r.Get("/portfolios/:slug/runs/:runId/progress", stubPortfolio)
+	r.Get("/portfolios/:slug/notification-preferences", stubPortfolio)
+	r.Patch("/portfolios/:slug/notification-preferences", stubPortfolio)
+	r.Get("/devices", stubPortfolio)
+	r.Post("/devices", stubPortfolio)
+	r.Delete("/devices/:token", stubPortfolio)
 }
 
 // RegisterPortfolioRoutesWith mounts all portfolio endpoints backed by h.
@@ -78,6 +84,16 @@ func RegisterPortfolioRoutesWith(r fiber.Router, h *portfolio.Handler) {
 	r.Get("/portfolios/:slug/runs", h.ListRuns)
 	r.Get("/portfolios/:slug/runs/:runId", h.GetRun)
 	r.Get("/portfolios/:slug/runs/:runId/progress", h.StreamRunProgress)
+}
+
+// RegisterPushRoutesWith mounts device registration and notification
+// preference endpoints backed by h.
+func RegisterPushRoutesWith(r fiber.Router, h *push.Handler) {
+	r.Get("/devices", h.ListDevices)
+	r.Post("/devices", h.RegisterDevice)
+	r.Delete("/devices/:token", h.DeleteDevice)
+	r.Get("/portfolios/:slug/notification-preferences", h.GetPreferences)
+	r.Patch("/portfolios/:slug/notification-preferences", h.PatchPreferences)
 }
 
 // RegisterAlertRoutesWith mounts alert CRUD endpoints backed by h.

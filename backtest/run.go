@@ -54,7 +54,7 @@ type orchestrator struct {
 	ps           PortfolioStore
 	rs           RunStore
 	resolve      ArtifactResolver
-	notifier     Notifier
+	notifiers    []Notifier
 	hub          *ProgressHub
 }
 
@@ -67,10 +67,21 @@ func NewRunner(cfg Config, runner Runner, artifactKind ArtifactKind, ps Portfoli
 	return &orchestrator{cfg: cfg, runner: runner, artifactKind: artifactKind, ps: ps, rs: rs, resolve: resolve}
 }
 
-// WithNotifier attaches an optional Notifier that will be called after each run completes.
+// WithNotifier adds a Notifier that will be called after each scheduled run
+// completes. Notifiers are called in the order they were added.
 func (o *orchestrator) WithNotifier(n Notifier) *orchestrator {
-	o.notifier = n
+	o.notifiers = append(o.notifiers, n)
 	return o
+}
+
+// notifyRunComplete calls every notifier, logging failures; a notifier can
+// never fail the run.
+func (o *orchestrator) notifyRunComplete(ctx context.Context, portfolioID, runID uuid.UUID, success bool) {
+	for _, n := range o.notifiers {
+		if err := n.NotifyRunComplete(ctx, portfolioID, runID, success); err != nil {
+			log.Warn().Err(err).Stringer("portfolio_id", portfolioID).Msg("run notification failed")
+		}
+	}
 }
 
 // WithProgressHub attaches an optional ProgressHub for live progress streaming.
@@ -157,12 +168,10 @@ func (o *orchestrator) Run(ctx context.Context, portfolioID, runID uuid.UUID, sc
 	if o.hub != nil {
 		o.hub.Complete(runID, "success", "")
 	}
-	// Manual runs do not emit alert emails -- the user is already watching the
-	// run. Only scheduled runs feed the cadence-based alert path.
-	if o.notifier != nil && scheduled {
-		if err := o.notifier.NotifyRunComplete(ctx, portfolioID, runID, true); err != nil {
-			log.Warn().Err(err).Stringer("portfolio_id", portfolioID).Msg("alert notification failed")
-		}
+	// Manual runs do not notify -- the user is already watching the run.
+	// Only scheduled runs feed the alert email and push paths.
+	if scheduled {
+		o.notifyRunComplete(ctx, portfolioID, runID, true)
 	}
 	log.Info().Stringer("portfolio_id", portfolioID).Stringer("run_id", runID).Msg("backtest succeeded")
 	return nil
@@ -260,18 +269,16 @@ func (o *orchestrator) fail(ctx context.Context, portfolioID, runID uuid.UUID, s
 	if o.hub != nil {
 		o.hub.Complete(runID, "failed", msg)
 	}
-	// Manual runs do not emit alert emails, including failure alerts; the user
-	// initiating the run sees the error directly. Only scheduled runs notify.
+	// Manual runs do not notify, including on failure; the user initiating
+	// the run sees the error directly. Only scheduled runs notify.
 	// A cancelled ctx means pvapi is shutting down (runner timeouts use their
 	// own derived context): the run was interrupted, not failed, and the
 	// startup sweep records it, so there is nothing to tell the user.
 	if ctx.Err() != nil {
 		log.Info().Stringer("portfolio_id", portfolioID).Stringer("run_id", runID).
 			Msg("run interrupted by shutdown; skipping notifications")
-	} else if o.notifier != nil && scheduled {
-		if notifyErr := o.notifier.NotifyRunComplete(ctx, portfolioID, runID, false); notifyErr != nil {
-			log.Warn().Err(notifyErr).Stringer("portfolio_id", portfolioID).Msg("alert notification failed")
-		}
+	} else if scheduled {
+		o.notifyRunComplete(ctx, portfolioID, runID, false)
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return fmt.Errorf("%w: %s", ErrTimedOut, msg)

@@ -264,7 +264,7 @@ A separate resource keeps both models simple, and its shape matches exactly what
      - `last_upcoming_trade_date` differs from `prediction.date`.
      - `upcomingTrades` is on and there are devices.
 
-     Body: "{name} trades tomorrow: {k} orders". Then record `prediction.date`. Because the scheduled run fires at 8 PM ET every trading day, the run on the evening before a trade date is the one that sends this. That's "the evening before `nextRunAt`", and `nextRunAt` and `prediction.date` name the same day.
+     Body: "{name} trades {weekday}: {k} orders", for example "trades Tuesday" after a Friday run before a Monday holiday. Then record `prediction.date`. Because the scheduled run fires at 8 PM ET every trading day, the run on the evening before a trade date is the one that sends this. That's "the evening before `nextRunAt`", and `nextRunAt` and `prediction.date` name the same day.
 
    **Timing:** the `allocationChanged` push arrives around 8 PM ET, after the trade date's close. That's a day behind the backtest, which assumes trades at that close. The app is built around the `upcomingTrades` push the evening before, together with `/prediction`, so users can place orders on the trade date itself. The `allocationChanged` push confirms what happened afterwards.
 4. Commit the state and the cleared marker, then send, so a slow APNs call never holds the row lock. If a send fails, the state stays advanced. Re-sending the same notification on the next run is worse than missing one, and the device fetches the allocation when it opens anyway.
