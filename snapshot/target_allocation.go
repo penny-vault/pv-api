@@ -20,6 +20,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/oapi-codegen/runtime/types"
 
+	"github.com/penny-vault/pv-api/marketcal"
 	"github.com/penny-vault/pv-api/openapi"
 )
 
@@ -143,16 +145,102 @@ func AllocationIDPrefix(id string) string {
 }
 
 // TargetAllocation returns the weights the strategy currently wants held.
-// Returns ErrNotFound when the snapshot contains no trade batch to take
-// them from.
+// Returns ErrNotFound when the snapshot has neither saved targets nor a trade
+// batch to reconstruct them from.
 //
-// The weights are the post-trade positions of the latest batch with a buy or
-// sell, at the first close on or after that batch's date, divided by
-// portfolio equity on the same day. They are never read from the holdings
-// table, whose end-of-backtest weights drift with prices. When pvbt starts
-// saving per-batch target weights, those take precedence (WeightSourceTarget).
+// Snapshots from pvbt v0.16.0+ (schema 10) save each batch's target book; the
+// latest one is used as is (WeightSourceTarget). For older snapshots, and for
+// strategies that only place share-quantity orders and so never set targets,
+// the weights are reconstructed from the post-trade positions of the latest
+// batch with a buy or sell (WeightSourcePostTrade). Neither reads the holdings
+// table, whose end-of-backtest weights drift with prices.
 func (r *Reader) TargetAllocation(ctx context.Context) (*TargetAllocation, error) {
+	saved, err := r.savedTargetAllocation(ctx)
+	if err != nil || saved != nil {
+		return saved, err
+	}
 	return r.postTradeAllocation(ctx)
+}
+
+// savesTargets reports whether the snapshot was written by pvbt v0.16.0+
+// (schema 10), which added the targets and predicted_targets tables and the
+// has_targets columns of batches and prediction.
+func (r *Reader) savesTargets(ctx context.Context) (bool, error) {
+	var tables int
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'targets'`).Scan(&tables); err != nil {
+		return false, fmt.Errorf("targets table lookup: %w", err)
+	}
+	return tables > 0, nil
+}
+
+// savedTargetAllocation returns the target book of the latest batch that set
+// targets, or nil when the snapshot predates saved targets or no batch set
+// any. A batch that targeted all cash has the flag but no rows: an
+// allocation with no items and a cash weight of 1.
+func (r *Reader) savedTargetAllocation(ctx context.Context) (*TargetAllocation, error) {
+	saves, err := r.savesTargets(ctx)
+	if err != nil || !saves {
+		return nil, err
+	}
+
+	var batchID, timestampNanos int64
+	err = r.db.QueryRowContext(ctx,
+		`SELECT batch_id, timestamp FROM batches WHERE has_targets = 1
+		  ORDER BY timestamp DESC, batch_id DESC LIMIT 1`).Scan(&batchID, &timestampNanos)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("target allocation batch: %w", err)
+	}
+
+	items, err := r.readTargetWeights(ctx,
+		`SELECT ticker, figi, weight FROM targets WHERE batch_id = ?`, batchID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Batch timestamps are instants; the trade date is the New York date.
+	batchTime := time.Unix(0, timestampNanos).In(marketcal.NewYork)
+	return &TargetAllocation{
+		AsOf:       time.Date(batchTime.Year(), batchTime.Month(), batchTime.Day(), 0, 0, 0, 0, time.UTC),
+		Source:     WeightSourceTarget,
+		Items:      items,
+		CashWeight: 1 - sumWeights(items),
+	}, nil
+}
+
+// readTargetWeights runs query, which selects ticker, figi and weight, and
+// returns the rows sorted by weight descending, then ticker.
+func (r *Reader) readTargetWeights(ctx context.Context, query string, args ...any) ([]TargetWeight, error) {
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("target weights query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := []TargetWeight{}
+	for rows.Next() {
+		var item TargetWeight
+		if err := rows.Scan(&item.Ticker, &item.Figi, &item.Weight); err != nil {
+			return nil, fmt.Errorf("target weights scan: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("target weights iterate: %w", err)
+	}
+	sortTargetWeights(items)
+	return items, nil
+}
+
+func sumWeights(items []TargetWeight) float64 {
+	total := 0.0
+	for _, item := range items {
+		total += item.Weight
+	}
+	return total
 }
 
 func (r *Reader) postTradeAllocation(ctx context.Context) (*TargetAllocation, error) {
@@ -227,10 +315,8 @@ func (r *Reader) postTradeAllocation(ctx context.Context) (*TargetAllocation, er
 
 	// Cash is the remainder, so items and cash always sum to 1 even when the
 	// recorded equity and the summed positions differ by rounding.
-	investedWeight := 0.0
 	for i := range items {
 		items[i].Weight /= equity
-		investedWeight += items[i].Weight
 	}
 	sortTargetWeights(items)
 
@@ -238,7 +324,7 @@ func (r *Reader) postTradeAllocation(ctx context.Context) (*TargetAllocation, er
 		AsOf:       asOf,
 		Source:     WeightSourcePostTrade,
 		Items:      items,
-		CashWeight: 1 - investedWeight,
+		CashWeight: 1 - sumWeights(items),
 	}, nil
 }
 

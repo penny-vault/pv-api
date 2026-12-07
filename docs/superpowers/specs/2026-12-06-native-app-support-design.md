@@ -79,10 +79,10 @@ pvbt will be changed to save the strategy's intended weights for each batch. The
 - Ticker, composite FIGI, and the target weight as the strategy requested it: position value divided by portfolio equity, negative for shorts, and allowed to exceed 1 for leverage.
 - Rows for every batch where the strategy set targets, including "hold" batches with no trades.
 - Each batch's rows are the complete target book after that batch, not only the assets the batch touched. `RebalanceTo` replaces the book. `Allocate` overrides one asset's weight and keeps the rest. `Liquidate` sets one asset to 0. `$CASH` is left out, because it's the remainder.
-- Batches that place only quantity-based `Order` calls write no rows. pv-api treats a batch with no target rows as not having targets.
+- Batches that place only quantity-based `Order` calls write no rows.
 - A snapshot schema version bump, so pv-api can detect the table the way it detects `predicted_annotations` today.
 
-pv-api bumps the pvbt dependency once that release is out and reads the table by name. Until then, only the post-trade fallback below runs.
+pvbt v0.16.0 (schema 10) delivers this as the `targets` table (`batch_id`, `ticker`, `figi`, `weight`) plus a `batches.has_targets` flag, and `predicted_targets` plus `prediction.has_targets` for the prediction. The flag, not the presence of rows, says whether a batch set targets: a batch that targeted all cash has the flag and no rows. pv-api detects schema 10 by the `targets` table and uses the latest batch with `has_targets = 1`; older snapshots, and snapshots where no batch set targets, use the post-trade fallback below. `/prediction` returns the predicted book as `targets` (null without the flag, empty for all cash).
 
 ### Computation (`snapshot.Reader.TargetAllocation`)
 

@@ -1278,6 +1278,16 @@ type PredictedHolding struct {
 	Weight float64 `json:"weight"`
 }
 
+// PredictedTarget defines model for PredictedTarget.
+type PredictedTarget struct {
+	Figi   *string `json:"figi,omitempty"`
+	Ticker string  `json:"ticker"`
+
+	// Weight Target position value / portfolio value. Negative for a short;
+	// no upper bound, so leveraged weights can exceed 1.
+	Weight float64 `json:"weight"`
+}
+
 // PredictedTransaction An order the strategy is predicted to place on the prediction date.
 // Prices are the last available close forward-filled to that date.
 type PredictedTransaction struct {
@@ -1321,6 +1331,15 @@ type PredictionResponse struct {
 	// only exchanges cash for positions, so this is also the value after
 	// them. Null when the snapshot has no portfolio value.
 	PortfolioValue *float64 `json:"portfolioValue,omitempty"`
+
+	// Targets The weights the strategy asks for on `date`, before the backtest's
+	// whole-share rounding, sorted by weight descending then ticker.
+	// Size real orders from these: multiply by the account's value.
+	// Cash is the remainder (1 minus the sum). Empty means the strategy
+	// targets all cash. Null when the prediction set no weights (the
+	// strategy placed only share-quantity orders) or the snapshot
+	// predates saved targets.
+	Targets *[]PredictedTarget `json:"targets"`
 
 	// TotalMarketValue Sum of the predicted holdings' market values (cash excluded; shorts count as negative).
 	TotalMarketValue float64 `json:"totalMarketValue"`

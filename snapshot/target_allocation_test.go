@@ -135,7 +135,91 @@ var _ = Describe("TargetAllocation", func() {
 		_, err := read()
 		Expect(err).To(MatchError(snapshot.ErrNotFound))
 	})
+
+	Context("with saved targets (pvbt schema 10)", func() {
+		BeforeEach(func() {
+			exec(schema10...)
+			exec(postTradeDay...)
+		})
+
+		It("reads the latest batch's target book instead of the positions", func() {
+			exec(
+				`UPDATE batches SET has_targets = 1 WHERE batch_id IN (1, 4)`,
+				`INSERT INTO targets VALUES (1, 'VTI', 'BBG000BDTBL9', 1.0)`,
+				`INSERT INTO targets VALUES (4, 'SHV', 'BBG000QSTS64', 0.4)`,
+				`INSERT INTO targets VALUES (4, 'QQQ', 'BBG000BDTF76', 0.6)`,
+			)
+
+			alloc, err := read()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(alloc.Source).To(Equal(snapshot.WeightSourceTarget))
+			Expect(alloc.AsOf.Format("2006-01-02")).To(Equal("2024-01-11"))
+			Expect(alloc.Items).To(Equal([]snapshot.TargetWeight{
+				{Ticker: "QQQ", Figi: "BBG000BDTF76", Weight: 0.6},
+				{Ticker: "SHV", Figi: "BBG000QSTS64", Weight: 0.4},
+			}))
+			Expect(alloc.CashWeight).To(BeNumerically("~", 0, 1e-12))
+			Expect(alloc.AllocationID()).To(HavePrefix("t1-"))
+		})
+
+		It("uses a later hold batch that placed no trades", func() {
+			exec(
+				`UPDATE batches SET has_targets = 1 WHERE batch_id = 4`,
+				`INSERT INTO targets VALUES (4, 'QQQ', 'BBG000BDTF76', 0.6)`,
+				// 2024-01-16T14:30:00Z: re-confirms targets, trades nothing.
+				`INSERT INTO batches VALUES (5, 1705415400000000000, 1)`,
+				`INSERT INTO targets VALUES (5, 'QQQ', 'BBG000BDTF76', 0.5)`,
+			)
+
+			alloc, err := read()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(alloc.AsOf.Format("2006-01-02")).To(Equal("2024-01-16"))
+			Expect(alloc.Items).To(HaveLen(1))
+			Expect(alloc.Items[0].Weight).To(Equal(0.5))
+			Expect(alloc.CashWeight).To(BeNumerically("~", 0.5, 1e-12))
+		})
+
+		It("keeps the last book through a later batch that set no targets", func() {
+			exec(
+				`UPDATE batches SET has_targets = 1 WHERE batch_id = 1`,
+				`INSERT INTO targets VALUES (1, 'VTI', 'BBG000BDTBL9', 1.0)`,
+			)
+
+			alloc, err := read()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(alloc.Source).To(Equal(snapshot.WeightSourceTarget))
+			Expect(alloc.AsOf.Format("2006-01-02")).To(Equal("2024-01-02"))
+			Expect(alloc.Items[0].Ticker).To(Equal("VTI"))
+		})
+
+		It("reports an all-cash book as no items and a cash weight of 1", func() {
+			exec(`UPDATE batches SET has_targets = 1 WHERE batch_id = 4`)
+
+			alloc, err := read()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(alloc.Source).To(Equal(snapshot.WeightSourceTarget))
+			Expect(alloc.Items).To(BeEmpty())
+			Expect(alloc.CashWeight).To(Equal(1.0))
+		})
+
+		It("falls back to post-trade weights when no batch set targets", func() {
+			alloc, err := read()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(alloc.Source).To(Equal(snapshot.WeightSourcePostTrade))
+			Expect(alloc.Items[0].Weight).To(BeNumerically("~", 60000.0/103000, 1e-9))
+		})
+	})
 })
+
+// schema10 upgrades BuildTestSnapshot's fixture to pvbt v0.16.0's schema:
+// the has_targets flags and the targets and predicted_targets tables.
+var schema10 = []string{
+	`ALTER TABLE batches ADD COLUMN has_targets INTEGER NOT NULL DEFAULT 0`,
+	`CREATE TABLE targets (batch_id INTEGER NOT NULL, ticker TEXT NOT NULL, figi TEXT NOT NULL, weight REAL NOT NULL)`,
+	`ALTER TABLE prediction ADD COLUMN has_targets INTEGER NOT NULL DEFAULT 0`,
+	`CREATE TABLE predicted_targets (ticker TEXT NOT NULL, figi TEXT NOT NULL, weight REAL NOT NULL)`,
+	`UPDATE metadata SET value = '10' WHERE key = 'schema_version'`,
+}
 
 var _ = Describe("allocationId", func() {
 	allocation := func(source snapshot.WeightSource, weights ...any) *snapshot.TargetAllocation {

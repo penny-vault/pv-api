@@ -1957,6 +1957,23 @@ components:
             totalMarketValue when the snapshot has no portfolio value. 0 when
             the divisor is 0.
 
+    PredictedTarget:
+      type: object
+      required: [ticker, weight]
+      properties:
+        ticker:
+          type: string
+          example: 'VTI'
+        figi:
+          type: string
+          nullable: true
+        weight:
+          type: number
+          format: double
+          description: |
+            Target position value / portfolio value. Negative for a short;
+            no upper bound, so leveraged weights can exceed 1.
+
     PredictionAnnotation:
       type: object
       required: [key, value]
@@ -1968,7 +1985,7 @@ components:
 
     PredictionResponse:
       type: object
-      required: [date, transactions, holdings, totalMarketValue, annotations]
+      required: [date, transactions, holdings, totalMarketValue, targets, annotations]
       properties:
         date:
           type: string
@@ -2007,6 +2024,19 @@ components:
           description: |
             Cash after the predicted trades: portfolioValue minus
             totalMarketValue. Null when portfolioValue is null.
+        targets:
+          type: array
+          nullable: true
+          description: |
+            The weights the strategy asks for on `date`, before the backtest's
+            whole-share rounding, sorted by weight descending then ticker.
+            Size real orders from these: multiply by the account's value.
+            Cash is the remainder (1 minus the sum). Empty means the strategy
+            targets all cash. Null when the prediction set no weights (the
+            strategy placed only share-quantity orders) or the snapshot
+            predates saved targets.
+          items:
+            $ref: '#/components/schemas/PredictedTarget'
         annotations:
           type: array
           description: |
