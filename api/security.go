@@ -70,6 +70,31 @@ func (s PVDataSecurities) SearchSecurities(ctx context.Context, query string) ([
 	return securities, nil
 }
 
+// SecurityNames implements portfolio.SecurityNamer: composite FIGI -> name
+// for every FIGI pv-data knows, active or not (a strategy may still hold a
+// delisted security).
+func (s PVDataSecurities) SecurityNames(ctx context.Context, figis []string) (map[string]string, error) {
+	rows, err := s.Pool.Query(ctx,
+		`SELECT composite_figi, coalesce(name, '') FROM assets WHERE composite_figi = ANY($1)`, figis)
+	if err != nil {
+		return nil, fmt.Errorf("security names: %w", err)
+	}
+	defer rows.Close()
+
+	names := make(map[string]string, len(figis))
+	for rows.Next() {
+		var figi, name string
+		if err := rows.Scan(&figi, &name); err != nil {
+			return nil, fmt.Errorf("security names scan: %w", err)
+		}
+		names[figi] = name
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("security names: %w", err)
+	}
+	return names, nil
+}
+
 // RegisterSecurityRoutes mounts the security search endpoint. A nil searcher
 // responds 501.
 func RegisterSecurityRoutes(r fiber.Router, searcher SecuritySearcher) {

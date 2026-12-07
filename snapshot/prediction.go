@@ -76,7 +76,44 @@ func (r *Reader) Prediction(ctx context.Context) (*openapi.PredictionResponse, e
 	if err := r.readPredictedAnnotations(ctx, out); err != nil {
 		return nil, err
 	}
+	if err := r.readPredictedTargets(ctx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// readPredictedTargets fills out.Targets from predicted_targets (pvbt
+// v0.16.0+, schema 10) when the prediction run set weights. It stays nil for
+// older snapshots and for predictions that placed only share-quantity orders;
+// a prediction that targeted all cash gets an empty list.
+func (r *Reader) readPredictedTargets(ctx context.Context, out *openapi.PredictionResponse) error {
+	saves, err := r.savesTargets(ctx)
+	if err != nil || !saves {
+		return err
+	}
+	var hasTargets bool
+	if err := r.db.QueryRowContext(ctx, `SELECT has_targets FROM prediction LIMIT 1`).Scan(&hasTargets); err != nil {
+		return fmt.Errorf("prediction has_targets: %w", err)
+	}
+	if !hasTargets {
+		return nil
+	}
+
+	weights, err := r.readTargetWeights(ctx, `SELECT ticker, figi, weight FROM predicted_targets`)
+	if err != nil {
+		return err
+	}
+	targets := make([]openapi.PredictedTarget, 0, len(weights))
+	for _, weight := range weights {
+		target := openapi.PredictedTarget{Ticker: weight.Ticker, Weight: weight.Weight}
+		if weight.Figi != "" {
+			figi := weight.Figi
+			target.Figi = &figi
+		}
+		targets = append(targets, target)
+	}
+	out.Targets = &targets
+	return nil
 }
 
 func (r *Reader) readPredictedTransactions(ctx context.Context, out *openapi.PredictionResponse) error {

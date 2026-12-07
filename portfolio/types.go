@@ -16,6 +16,7 @@
 package portfolio
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,6 +61,21 @@ type Portfolio struct {
 	UpdatedAt            time.Time
 	RunRetention         int `json:"run_retention"`
 	InitialCash          *float64
+}
+
+// StrategySchedule returns the tradecron rebalance spec frozen into the
+// portfolio's strategy describe JSON, or "" when it has none.
+func (p Portfolio) StrategySchedule() string {
+	if len(p.StrategyDescribeJSON) == 0 {
+		return ""
+	}
+	var describe struct {
+		Schedule string `json:"schedule"`
+	}
+	if err := json.Unmarshal(p.StrategyDescribeJSON, &describe); err != nil {
+		return ""
+	}
+	return describe.Schedule
 }
 
 // CreateRequest is what the POST /portfolios handler passes to the domain layer.

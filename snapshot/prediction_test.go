@@ -175,4 +175,64 @@ var _ = Describe("Prediction", func() {
 		_, err = r.Prediction(context.Background())
 		Expect(err).To(MatchError(snapshot.ErrNotFound))
 	})
+
+	Describe("targets", func() {
+		predict := func() *[]snapshotPredictedTarget {
+			r, err := snapshot.Open(path)
+			Expect(err).NotTo(HaveOccurred())
+			defer r.Close()
+			p, err := r.Prediction(context.Background())
+			Expect(err).NotTo(HaveOccurred())
+			if p.Targets == nil {
+				return nil
+			}
+			out := make([]snapshotPredictedTarget, 0, len(*p.Targets))
+			for _, target := range *p.Targets {
+				figi := ""
+				if target.Figi != nil {
+					figi = *target.Figi
+				}
+				out = append(out, snapshotPredictedTarget{target.Ticker, figi, target.Weight})
+			}
+			return &out
+		}
+
+		It("is nil for a snapshot written before pvbt saved targets", func() {
+			Expect(predict()).To(BeNil())
+		})
+
+		Context("with saved targets (pvbt schema 10)", func() {
+			BeforeEach(func() {
+				for _, stmt := range schema10 {
+					exec(stmt)
+				}
+			})
+
+			It("returns the predicted target weights, largest first", func() {
+				exec(`UPDATE prediction SET has_targets = 1`)
+				exec(`INSERT INTO predicted_targets VALUES ('SHV', 'BBG000QSTS64', 0.25)`)
+				exec(`INSERT INTO predicted_targets VALUES ('QQQ', 'BBG000BDTF76', 0.75)`)
+
+				Expect(predict()).To(Equal(&[]snapshotPredictedTarget{
+					{"QQQ", "BBG000BDTF76", 0.75},
+					{"SHV", "BBG000QSTS64", 0.25},
+				}))
+			})
+
+			It("is an empty list when the prediction targets all cash", func() {
+				exec(`UPDATE prediction SET has_targets = 1`)
+				Expect(predict()).To(Equal(&[]snapshotPredictedTarget{}))
+			})
+
+			It("is nil when the prediction set no targets", func() {
+				Expect(predict()).To(BeNil())
+			})
+		})
+	})
 })
+
+type snapshotPredictedTarget struct {
+	ticker string
+	figi   string
+	weight float64
+}

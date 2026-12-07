@@ -40,6 +40,7 @@ import (
 	"github.com/penny-vault/pv-api/backtest"
 	"github.com/penny-vault/pv-api/portfolio"
 	"github.com/penny-vault/pv-api/progress"
+	"github.com/penny-vault/pv-api/push"
 	"github.com/penny-vault/pv-api/scheduler"
 	"github.com/penny-vault/pv-api/snapshot"
 	"github.com/penny-vault/pv-api/sql"
@@ -399,6 +400,30 @@ var serverCmd = &cobra.Command{
 			FromAddress: conf.Mailgun.FromAddress,
 		}, appBaseURL, unsubscribeSecret)
 		orch.WithNotifier(checker)
+
+		pushStore := push.NewPoolStore(pool)
+		apnsConfig := push.APNSConfig{
+			KeyFile:        conf.Push.APNS.KeyFile,
+			KeyID:          conf.Push.APNS.KeyID,
+			TeamID:         conf.Push.APNS.TeamID,
+			BundleID:       conf.Push.APNS.BundleID,
+			ProductionHost: conf.Push.APNS.ProductionHost,
+			SandboxHost:    conf.Push.APNS.SandboxHost,
+		}
+		if apnsConfig.Enabled() {
+			apnsClient, err := push.NewAPNSClient(apnsConfig, nil)
+			if err != nil {
+				log.Fatal().Err(err).Msg("push config")
+			}
+			pushNotifier := push.NewNotifier(pushStore, pushStore, pushStore, portfolioStore, apnsClient, nil)
+			orch.WithNotifier(pushNotifier)
+			go pushNotifier.Run(ctx, conf.Push.APNS.Workers)
+			log.Info().Str("bundle_id", apnsConfig.BundleID).Int("workers", conf.Push.APNS.Workers).Msg("push notifications enabled")
+		} else {
+			log.Info().Msg("push notifications disabled: no APNs credentials configured")
+		}
+		go push.SweepIdleDevices(ctx, pushStore)
+
 		hub := progress.NewHub()
 		orch.WithProgressHub(hub)
 		dispatcher := backtest.NewDispatcher(btCfg, runner, runAdapter, orch.Run)

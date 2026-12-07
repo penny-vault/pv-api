@@ -41,6 +41,13 @@ func (h *Handler) WithSnapshotsDir(dir string) *Handler {
 	return h
 }
 
+// WithSecurityNames wires the lookup that names target-allocation items.
+// Without it every item name is null.
+func (h *Handler) WithSecurityNames(namer SecurityNamer) *Handler {
+	h.securityNames = namer
+	return h
+}
+
 // StreamRunProgress implements GET /portfolios/:slug/runs/:runId/progress.
 // It streams Server-Sent Events with per-step progress until the run reaches
 // a terminal state, then closes the connection.

@@ -32,6 +32,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/rs/zerolog/log"
 
+	"github.com/penny-vault/pv-api/marketcal"
 	"github.com/penny-vault/pv-api/openapi"
 	"github.com/penny-vault/pv-api/progress"
 	"github.com/penny-vault/pv-api/strategy"
@@ -43,6 +44,10 @@ import (
 // middleware always populates it.
 var ErrNoSubject = errors.New("missing authenticated subject")
 
+// ErrSnapshotRunMissing is returned when no backtest_runs row owns the
+// portfolio's current snapshot.
+var ErrSnapshotRunMissing = errors.New("snapshot has no owning run")
+
 // Handler serves the POST/GET/PATCH/DELETE endpoints of /portfolios and
 // /portfolios/{slug}.
 type Handler struct {
@@ -52,6 +57,9 @@ type Handler struct {
 	dispatcher   Dispatcher
 	hub          *progress.Hub
 	snapshotsDir string
+
+	// securityNames resolves FIGIs to names; optional.
+	securityNames SecurityNamer
 
 	ephemeralBuilder strategy.BuilderFunc
 	urlValidator     strategy.URLValidatorFunc
@@ -503,6 +511,7 @@ type portfolioView struct {
 	CreatedAt          string         `json:"createdAt"`
 	UpdatedAt          string         `json:"updatedAt"`
 	LastRunAt          *string        `json:"lastRunAt"`
+	NextRunAt          *string        `json:"nextRunAt"`
 	LastError          *string        `json:"lastError"`
 	RunRetention       int            `json:"runRetention"`
 	InitialCash        *float64       `json:"initialCash"`
@@ -515,6 +524,11 @@ type portfolioView struct {
 }
 
 func toView(p Portfolio) portfolioView {
+	return toViewAt(p, time.Now())
+}
+
+// toViewAt builds the view with nextRunAt computed relative to now.
+func toViewAt(p Portfolio, now time.Time) portfolioView {
 	v := portfolioView{
 		Slug:               p.Slug,
 		Name:               p.Name,
@@ -548,11 +562,25 @@ func toView(p Portfolio) portfolioView {
 		t := p.LastRunAt.UTC().Format("2006-01-02T15:04:05Z")
 		v.LastRunAt = &t
 	}
+	if next, ok := nextRunAt(p, now); ok {
+		t := next.UTC().Format("2006-01-02T15:04:05Z")
+		v.NextRunAt = &t
+	}
 	if p.InceptionDate != nil {
 		d := p.InceptionDate.Format("2006-01-02")
 		v.InceptionDate = &d
 	}
 	return v
+}
+
+// nextRunAt returns when the portfolio's strategy next trades. ok is false
+// when the portfolio has an end date (it will not run again) or the
+// strategy has no usable schedule.
+func nextRunAt(p Portfolio, now time.Time) (time.Time, bool) {
+	if p.EndDate != nil {
+		return time.Time{}, false
+	}
+	return marketcal.NextStrategyTrade(p.StrategySchedule(), now)
 }
 
 // presetMatch returns the preset name (stored form, not kebab-cased) whose
@@ -613,6 +641,14 @@ func (h *Handler) Summary(c fiber.Ctx) error {
 
 // readSnapshot is the shared skeleton for all derived-data endpoints.
 func (h *Handler) readSnapshot(c fiber.Ctx, fn func(SnapshotReader) (any, error)) error {
+	return h.readPortfolioSnapshot(c, func(_ Portfolio, r SnapshotReader) (any, error) {
+		return fn(r)
+	})
+}
+
+// readPortfolioSnapshot is readSnapshot for endpoints that also need the
+// portfolio row the snapshot belongs to.
+func (h *Handler) readPortfolioSnapshot(c fiber.Ctx, fn func(Portfolio, SnapshotReader) (any, error)) error {
 	sub, err := subject(c)
 	if err != nil {
 		return writeProblem(c, fiber.StatusUnauthorized, "Unauthorized", err.Error())
@@ -635,7 +671,7 @@ func (h *Handler) readSnapshot(c fiber.Ctx, fn func(SnapshotReader) (any, error)
 		return h.respondRecalculating(c, p, slug)
 	}
 	defer func() { _ = reader.Close() }()
-	out, err := fn(reader)
+	out, err := fn(p, reader)
 	if errors.Is(err, errNotFoundSentinel) {
 		return writeProblem(c, fiber.StatusNotFound, "Not Found", "not found")
 	}
@@ -869,6 +905,85 @@ func (h *Handler) Prediction(c fiber.Ctx) error {
 		}
 		return resp, err
 	})
+}
+
+// GET /portfolios/{slug}/target-allocation
+func (h *Handler) TargetAllocation(c fiber.Ctx) error {
+	return h.readPortfolioSnapshot(c, func(p Portfolio, r SnapshotReader) (any, error) {
+		ctx := c.Context()
+		resp, err := r.TargetAllocation(ctx)
+		if errors.Is(err, ErrSnapshotNotFound) {
+			return nil, errNotFoundSentinel
+		}
+		if err != nil {
+			return nil, err
+		}
+
+		runID, err := h.snapshotRunID(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		resp.RunId = runID
+
+		prediction, err := r.Prediction(ctx)
+		switch {
+		case errors.Is(err, ErrSnapshotNotFound):
+			resp.NextTradeDate = nil
+		case err != nil:
+			return nil, err
+		default:
+			nextTradeDate := prediction.Date
+			resp.NextTradeDate = &nextTradeDate
+		}
+
+		h.fillSecurityNames(ctx, resp.Items)
+		return resp, nil
+	})
+}
+
+// snapshotRunID returns the id of the run that wrote the portfolio's current
+// snapshot.
+func (h *Handler) snapshotRunID(ctx context.Context, p Portfolio) (uuid.UUID, error) {
+	runs, err := h.store.ListRuns(ctx, p.ID)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("list runs: %w", err)
+	}
+	for _, run := range runs {
+		if run.SnapshotPath != nil && p.SnapshotPath != nil && *run.SnapshotPath == *p.SnapshotPath {
+			return run.ID, nil
+		}
+	}
+	return uuid.Nil, fmt.Errorf("%w: no run owns snapshot %s", ErrSnapshotRunMissing, *p.SnapshotPath)
+}
+
+// fillSecurityNames sets each item's name from the security namer. Names are
+// best-effort: a missing namer or a lookup failure leaves them null.
+func (h *Handler) fillSecurityNames(ctx context.Context, items []openapi.TargetAllocationItem) {
+	if h.securityNames == nil {
+		return
+	}
+	figis := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.Figi != nil {
+			figis = append(figis, *item.Figi)
+		}
+	}
+	if len(figis) == 0 {
+		return
+	}
+	names, err := h.securityNames.SecurityNames(ctx, figis)
+	if err != nil {
+		log.Warn().Err(err).Msg("target allocation: security name lookup failed")
+		return
+	}
+	for i := range items {
+		if items[i].Figi == nil {
+			continue
+		}
+		if name, ok := names[*items[i].Figi]; ok && name != "" {
+			items[i].Name = &name
+		}
+	}
 }
 
 // GET /portfolios/{slug}/performance

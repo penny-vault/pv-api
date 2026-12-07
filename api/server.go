@@ -32,6 +32,7 @@ import (
 	"github.com/penny-vault/pv-api/backtest"
 	"github.com/penny-vault/pv-api/portfolio"
 	"github.com/penny-vault/pv-api/progress"
+	"github.com/penny-vault/pv-api/push"
 	"github.com/penny-vault/pv-api/snapshot"
 	"github.com/penny-vault/pv-api/strategy"
 )
@@ -149,7 +150,12 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 		if conf.SnapshotsDir != "" {
 			portfolioHandler.WithSnapshotsDir(conf.SnapshotsDir)
 		}
+		if conf.PVDataPool != nil {
+			portfolioHandler.WithSecurityNames(PVDataSecurities{Pool: conf.PVDataPool})
+		}
 		RegisterPortfolioRoutesWith(protected, portfolioHandler)
+		pushStore := push.NewPoolStore(conf.Pool)
+		RegisterPushRoutesWith(protected, push.NewHandler(portfolioStore, pushStore, pushStore))
 		alertStore := alert.NewPoolStore(conf.Pool)
 		alertHandler := alert.NewAlertHandlerWithChecker(portfolioStore, alertStore, conf.AlertChecker, conf.UnsubscribeSecret)
 		RegisterAlertRoutesWith(protected, alertHandler)

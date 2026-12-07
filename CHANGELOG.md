@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /portfolios/{slug}/target-allocation` returns the weights the strategy
+  currently wants held, and an allocation ID that changes only when they do.
+- Portfolios include `nextRunAt`, when the strategy next trades.
+- `GET /portfolios/{slug}/prediction` returns `targets`, the weights the
+  strategy asks for on the next trade date, before whole-share rounding.
+- Push notifications for the native apps when a portfolio's allocation
+  changes, its scheduled runs start failing, or it trades the next day.
+  Devices register at `/devices`; each portfolio's notifications are turned
+  on or off at `/portfolios/{slug}/notification-preferences`.
+
 ### Fixed
 - Alert endpoints return 404 for a portfolio the caller does not own,
   instead of continuing as if it existed.

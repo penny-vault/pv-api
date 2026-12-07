@@ -26,6 +26,10 @@ tags:
     description: Email alerts attached to a portfolio
   - name: Securities
     description: Security lookup
+  - name: Devices
+    description: Push-notification devices registered by the native apps
+  - name: Notifications
+    description: Push-notification preferences for a portfolio
 
 paths:
   /portfolios:
@@ -887,6 +891,90 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /portfolios/{slug}/target-allocation:
+    get:
+      tags: [Portfolios]
+      operationId: getPortfolioTargetAllocation
+      summary: Weights the strategy currently wants held
+      description: |
+        Returns the strategy's current target weights as fractions of
+        portfolio equity, so a client can size orders for an account of any
+        value. Weights are the strategy's saved targets when the snapshot
+        has them (`weightSource: target`), otherwise the post-trade weights
+        of the latest trade batch (`weightSource: postTrade`). They are never
+        the end-of-backtest weights, which drift with prices.
+
+        `allocationId` changes only when the weights change, so a client
+        can tell whether it has already handled this allocation. Responds
+        404 when the snapshot contains no trade batch.
+      parameters:
+        - $ref: '#/components/parameters/PortfolioSlug'
+      responses:
+        '200':
+          description: Current target allocation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetAllocationResponse'
+        '202':
+          $ref: '#/components/responses/Recalculating'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /portfolios/{slug}/notification-preferences:
+    get:
+      tags: [Notifications]
+      operationId: getPortfolioNotificationPreferences
+      summary: Push-notification preferences for a portfolio
+      description: Every kind is on until the user turns it off.
+      parameters:
+        - $ref: '#/components/parameters/PortfolioSlug'
+      responses:
+        '200':
+          description: Current preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    patch:
+      tags: [Notifications]
+      operationId: updatePortfolioNotificationPreferences
+      summary: Change push-notification preferences for a portfolio
+      description: Only the fields present in the body change.
+      parameters:
+        - $ref: '#/components/parameters/PortfolioSlug'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPreferencesPatch'
+      responses:
+        '200':
+          description: Preferences after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
   /portfolios/{slug}/alerts:
     get:
       tags: [Alerts]
@@ -1022,6 +1110,77 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         '503':
           description: Email sending is not configured on this server
+
+  /devices:
+    get:
+      tags: [Devices]
+      operationId: listDevices
+      summary: List the authenticated user's registered devices
+      responses:
+        '200':
+          description: Devices, most recently seen first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [Devices]
+      operationId: registerDevice
+      summary: Register or refresh an APNs device token
+      description: |
+        Upserts on `token`. A token registered to another user moves to the
+        caller. Call on every app launch: devices not seen for 90 days are
+        removed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+      responses:
+        '200':
+          description: The stored device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /devices/{token}:
+    delete:
+      tags: [Devices]
+      operationId: deleteDevice
+      summary: Remove a registered device
+      description: Responds 404 when the token is not registered to the caller.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-fA-F]{64,200}$'
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
 
   /strategies:
     get:
@@ -1317,6 +1476,15 @@ components:
           type: string
           format: date-time
           nullable: true
+        nextRunAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When the strategy's rebalance schedule next fires: the same day
+            `/prediction` reports, at the schedule's time of day. Null when
+            the portfolio has an end date, or the strategy has no usable
+            schedule.
         lastError:
           type: string
           nullable: true
@@ -1789,6 +1957,23 @@ components:
             totalMarketValue when the snapshot has no portfolio value. 0 when
             the divisor is 0.
 
+    PredictedTarget:
+      type: object
+      required: [ticker, weight]
+      properties:
+        ticker:
+          type: string
+          example: 'VTI'
+        figi:
+          type: string
+          nullable: true
+        weight:
+          type: number
+          format: double
+          description: |
+            Target position value / portfolio value. Negative for a short;
+            no upper bound, so leveraged weights can exceed 1.
+
     PredictionAnnotation:
       type: object
       required: [key, value]
@@ -1800,7 +1985,7 @@ components:
 
     PredictionResponse:
       type: object
-      required: [date, transactions, holdings, totalMarketValue, annotations]
+      required: [date, transactions, holdings, totalMarketValue, targets, annotations]
       properties:
         date:
           type: string
@@ -1839,6 +2024,19 @@ components:
           description: |
             Cash after the predicted trades: portfolioValue minus
             totalMarketValue. Null when portfolioValue is null.
+        targets:
+          type: array
+          nullable: true
+          description: |
+            The weights the strategy asks for on `date`, before the backtest's
+            whole-share rounding, sorted by weight descending then ticker.
+            Size real orders from these: multiply by the account's value.
+            Cash is the remainder (1 minus the sum). Empty means the strategy
+            targets all cash. Null when the prediction set no weights (the
+            strategy placed only share-quantity orders) or the snapshot
+            predates saved targets.
+          items:
+            $ref: '#/components/schemas/PredictedTarget'
         annotations:
           type: array
           description: |
@@ -2438,3 +2636,152 @@ components:
           type: string
           format: email
           example: user@example.com
+
+    # ============ Target allocation ============
+    TargetWeightSource:
+      type: string
+      enum: [target, postTrade]
+      description: |
+        `target`: the strategy's saved target weights. `postTrade`: weights
+        reconstructed from the latest trade batch's post-trade positions, for
+        snapshots written before pvbt saved targets.
+
+    TargetAllocationItem:
+      type: object
+      required: [ticker, figi, name, weight]
+      properties:
+        ticker:
+          type: string
+          example: 'VTI'
+        figi:
+          type: string
+          nullable: true
+          description: Composite FIGI, or null when unknown.
+        name:
+          type: string
+          nullable: true
+          description: Security name, or null when unknown.
+        weight:
+          type: number
+          format: double
+          description: |
+            Position value divided by portfolio equity. Negative for shorts;
+            can exceed 1 for leveraged strategies.
+
+    TargetAllocationResponse:
+      type: object
+      required: [asOf, runId, allocationId, items, cashWeight, nextTradeDate, weightSource]
+      properties:
+        asOf:
+          type: string
+          format: date
+          description: Trade date this allocation took effect.
+        runId:
+          type: string
+          format: uuid
+          description: The backtest run that produced this allocation.
+        allocationId:
+          type: string
+          example: 't1-9f2c4e01b7d35a88'
+          description: |
+            Stable identifier that changes only when the target weights
+            change. Treat it as opaque.
+        items:
+          type: array
+          description: Sorted by weight, largest first, then by ticker.
+          items:
+            $ref: '#/components/schemas/TargetAllocationItem'
+        cashWeight:
+          type: number
+          format: double
+          description: |
+            Cash as a fraction of equity. `items` weights plus `cashWeight`
+            sum to 1. Negative when the allocation is leveraged.
+        nextTradeDate:
+          type: string
+          format: date
+          nullable: true
+          description: The strategy's next trade date, as `/prediction` reports it; null when the snapshot has no prediction.
+        weightSource:
+          $ref: '#/components/schemas/TargetWeightSource'
+
+    # ============ Devices ============
+    DevicePlatform:
+      type: string
+      enum: [ios, ipados, macos]
+
+    DeviceEnvironment:
+      type: string
+      enum: [sandbox, production]
+      description: APNs environment the token was issued for.
+
+    DeviceRegistration:
+      type: object
+      required: [token, platform, environment, appVersion, locale]
+      properties:
+        token:
+          type: string
+          pattern: '^[0-9a-fA-F]{64,200}$'
+          description: APNs device token as a hex string.
+        platform:
+          $ref: '#/components/schemas/DevicePlatform'
+        environment:
+          $ref: '#/components/schemas/DeviceEnvironment'
+        appVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: '1.0 (42)'
+        locale:
+          type: string
+          minLength: 1
+          maxLength: 35
+          example: 'en_US'
+
+    Device:
+      type: object
+      required: [token, platform, environment, appVersion, locale, createdAt, lastSeenAt]
+      properties:
+        token:
+          type: string
+          description: APNs device token, lowercase hex.
+        platform:
+          $ref: '#/components/schemas/DevicePlatform'
+        environment:
+          $ref: '#/components/schemas/DeviceEnvironment'
+        appVersion:
+          type: string
+        locale:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+
+    # ============ Notification preferences ============
+    NotificationPreferences:
+      type: object
+      required: [allocationChanged, runFailed, upcomingTrades]
+      properties:
+        allocationChanged:
+          type: boolean
+          description: Notify when a scheduled run produces a new allocation.
+        runFailed:
+          type: boolean
+          description: Notify when a portfolio's scheduled run starts failing.
+        upcomingTrades:
+          type: boolean
+          description: Notify the evening before the strategy's next trade date when it will trade.
+
+    NotificationPreferencesPatch:
+      type: object
+      description: All fields optional; omit any field you do not want to change.
+      properties:
+        allocationChanged:
+          type: boolean
+        runFailed:
+          type: boolean
+        upcomingTrades:
+          type: boolean

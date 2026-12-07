@@ -109,13 +109,22 @@ func (j *JWKS) Mint(subject string, ttl time.Duration) (string, error) {
 // MintWith lets tests override audience / issuer to exercise failure cases.
 // A negative ttl produces an already-expired token.
 func (j *JWKS) MintWith(subject, audience, issuer string, ttl time.Duration) (string, error) {
-	tok, err := jwt.NewBuilder().
+	return j.MintWithClaims(subject, audience, issuer, ttl, nil)
+}
+
+// MintWithClaims is MintWith plus extra private claims, such as the azp
+// (authorized party) Auth0 sets to the client id that requested the token.
+func (j *JWKS) MintWithClaims(subject, audience, issuer string, ttl time.Duration, claims map[string]any) (string, error) {
+	builder := jwt.NewBuilder().
 		Issuer(issuer).
 		Audience([]string{audience}).
 		Subject(subject).
 		IssuedAt(time.Now()).
-		Expiration(time.Now().Add(ttl)).
-		Build()
+		Expiration(time.Now().Add(ttl))
+	for name, value := range claims {
+		builder = builder.Claim(name, value)
+	}
+	tok, err := builder.Build()
 	if err != nil {
 		return "", fmt.Errorf("building token: %w", err)
 	}
