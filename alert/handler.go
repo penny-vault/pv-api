@@ -59,11 +59,10 @@ func NewAlertHandlerWithChecker(portfolios PortfolioReader, alerts Store, summar
 }
 
 func (h *AlertHandler) Create(c fiber.Ctx) error {
-	ownerSub, p, err := h.resolvePortfolio(c)
-	if err != nil {
-		return err
+	p, prob := h.resolvePortfolio(c)
+	if prob != nil {
+		return prob.write(c)
 	}
-	_ = ownerSub
 
 	var body struct {
 		Frequency  string   `json:"frequency"`
@@ -89,9 +88,9 @@ func (h *AlertHandler) Create(c fiber.Ctx) error {
 }
 
 func (h *AlertHandler) List(c fiber.Ctx) error {
-	_, p, err := h.resolvePortfolio(c)
-	if err != nil {
-		return err
+	p, prob := h.resolvePortfolio(c)
+	if prob != nil {
+		return prob.write(c)
 	}
 	alerts, err := h.alerts.List(c.Context(), p.ID)
 	if err != nil {
@@ -105,9 +104,9 @@ func (h *AlertHandler) List(c fiber.Ctx) error {
 }
 
 func (h *AlertHandler) Update(c fiber.Ctx) error {
-	_, p, err := h.resolvePortfolio(c)
-	if err != nil {
-		return err
+	p, prob := h.resolvePortfolio(c)
+	if prob != nil {
+		return prob.write(c)
 	}
 	alertID, err := uuid.Parse(c.Params("alertId"))
 	if err != nil {
@@ -153,9 +152,9 @@ func (h *AlertHandler) Update(c fiber.Ctx) error {
 }
 
 func (h *AlertHandler) Delete(c fiber.Ctx) error {
-	_, p, err := h.resolvePortfolio(c)
-	if err != nil {
-		return err
+	p, prob := h.resolvePortfolio(c)
+	if prob != nil {
+		return prob.write(c)
 	}
 	alertID, err := uuid.Parse(c.Params("alertId"))
 	if err != nil {
@@ -186,9 +185,9 @@ func (h *AlertHandler) SendSummary(c fiber.Ctx) error {
 		return writeProblem(c, fiber.StatusServiceUnavailable, "email not configured",
 			"email sending is not configured on this server")
 	}
-	_, p, err := h.resolvePortfolio(c)
-	if err != nil {
-		return err
+	p, prob := h.resolvePortfolio(c)
+	if prob != nil {
+		return prob.write(c)
 	}
 	var body struct {
 		Recipient string `json:"recipient"`
@@ -241,20 +240,35 @@ h1{color:#0ea5e9}p{color:#64748b}</style></head>
 	return c.Status(fiber.StatusOK).Type("html").SendString(html)
 }
 
-func (h *AlertHandler) resolvePortfolio(c fiber.Ctx) (string, portfolio.Portfolio, error) {
+// problem is an error response a helper decided on but has not written, so
+// the handler can write it and return.
+type problem struct {
+	status int
+	title  string
+	detail string
+}
+
+func (p *problem) write(c fiber.Ctx) error {
+	return writeProblem(c, p.status, p.title, p.detail)
+}
+
+// resolvePortfolio loads the caller's portfolio named by the :slug param. A
+// non-nil problem means the request must stop: the handler writes it and
+// returns.
+func (h *AlertHandler) resolvePortfolio(c fiber.Ctx) (portfolio.Portfolio, *problem) {
 	ownerSub, ok := c.Locals(types.AuthSubjectKey{}).(string)
 	if !ok || ownerSub == "" {
-		return "", portfolio.Portfolio{}, writeProblem(c, fiber.StatusUnauthorized, "Unauthorized", "missing subject")
+		return portfolio.Portfolio{}, &problem{fiber.StatusUnauthorized, "Unauthorized", "missing subject"}
 	}
 	slug := string([]byte(c.Params("slug")))
 	p, err := h.portfolios.Get(c.Context(), ownerSub, slug)
 	if errors.Is(err, portfolio.ErrNotFound) {
-		return "", portfolio.Portfolio{}, writeProblem(c, fiber.StatusNotFound, "Not Found", "portfolio not found: "+slug)
+		return portfolio.Portfolio{}, &problem{fiber.StatusNotFound, "Not Found", "portfolio not found: " + slug}
 	}
 	if err != nil {
-		return "", portfolio.Portfolio{}, writeProblem(c, fiber.StatusInternalServerError, "Internal Server Error", err.Error())
+		return portfolio.Portfolio{}, &problem{fiber.StatusInternalServerError, "Internal Server Error", err.Error()}
 	}
-	return ownerSub, p, nil
+	return p, nil
 }
 
 type alertView struct {

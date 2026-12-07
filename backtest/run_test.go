@@ -174,6 +174,42 @@ var _ = Describe("Run orchestration", func() {
 		Expect(manualNotifier.calls).To(Equal(0))
 	})
 
+	It("notifies a scheduled run's failure, but not a run interrupted by shutdown", func() {
+		newPortfolio := func() *fakePortfolioStore {
+			return &fakePortfolioStore{row: backtest.PortfolioRow{
+				ID: uuid.New(), StrategyCode: "fake", StrategyVer: "v0.0.0",
+				Parameters: map[string]any{}, Benchmark: "SPY", Status: "queued",
+			}}
+		}
+		cfg := backtest.Config{SnapshotsDir: GinkgoT().TempDir(), RunnerMode: "host"}
+
+		failedPS := newPortfolio()
+		failedNotifier := &fakeNotifier{}
+		failingResolve := func(_ context.Context, _, _ string) (string, func(), error) {
+			return "", nil, errors.New("clone failed")
+		}
+		failedRunner := backtest.NewRunner(cfg, &backtest.HostRunner{}, backtest.ArtifactBinary,
+			failedPS, &fakeRunStoreFull{}, failingResolve).WithNotifier(failedNotifier)
+		Expect(failedRunner.Run(context.Background(), failedPS.row.ID, uuid.New(), true)).NotTo(Succeed())
+		Expect(failedNotifier.calls).To(Equal(1))
+		Expect(failedNotifier.lastOK).To(BeFalse())
+
+		// Shutdown cancels the dispatcher's context mid-run.
+		ctx, shutdown := context.WithCancel(context.Background())
+		defer shutdown()
+		interruptedPS := newPortfolio()
+		interruptedNotifier := &fakeNotifier{}
+		interruptingResolve := func(_ context.Context, _, _ string) (string, func(), error) {
+			shutdown()
+			return "", nil, context.Canceled
+		}
+		interruptedRunner := backtest.NewRunner(cfg, &backtest.HostRunner{}, backtest.ArtifactBinary,
+			interruptedPS, &fakeRunStoreFull{}, interruptingResolve).WithNotifier(interruptedNotifier)
+		err := interruptedRunner.Run(ctx, interruptedPS.row.ID, uuid.New(), true)
+		Expect(errors.Is(err, backtest.ErrTimedOut)).To(BeTrue())
+		Expect(interruptedNotifier.calls).To(Equal(0))
+	})
+
 	It("records a failure when the runner fails", func() {
 		snapsDir := GinkgoT().TempDir()
 		Expect(os.Setenv("FAKESTRAT_BEHAVIOR", "fail")).To(Succeed())

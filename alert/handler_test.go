@@ -167,3 +167,60 @@ func TestSendSummaryEmailNotConfigured(t *testing.T) {
 		t.Errorf("expected 503, got %d", resp.StatusCode)
 	}
 }
+
+// TestUnknownPortfolioStopsHandler checks every portfolio-scoped route answers
+// 404 for a portfolio the caller does not own, without touching the alert
+// store (stubAlertStore panics on any call).
+func TestUnknownPortfolioStopsHandler(t *testing.T) {
+	h := alert.NewAlertHandlerWithChecker(stubPortfolio{err: portfolio.ErrNotFound}, stubAlertStore{}, stubSummarizer{}, "")
+	app := fiber.New(fiber.Config{})
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals(types.AuthSubjectKey{}, "user-1")
+		return c.Next()
+	})
+	app.Get("/portfolios/:slug/alerts", h.List)
+	app.Post("/portfolios/:slug/alerts", h.Create)
+	app.Patch("/portfolios/:slug/alerts/:alertId", h.Update)
+	app.Delete("/portfolios/:slug/alerts/:alertId", h.Delete)
+	app.Post("/portfolios/:slug/email-summary", h.SendSummary)
+
+	alertPath := "/portfolios/not-mine/alerts/" + uuid.NewString()
+	requests := []struct{ method, path, body string }{
+		{"GET", "/portfolios/not-mine/alerts", ""},
+		{"POST", "/portfolios/not-mine/alerts", `{"frequency":"daily","recipients":["a@b.com"]}`},
+		{"PATCH", alertPath, `{"frequency":"daily"}`},
+		{"DELETE", alertPath, ""},
+		{"POST", "/portfolios/not-mine/email-summary", `{"recipient":"a@b.com"}`},
+	}
+	for _, r := range requests {
+		t.Run(r.method+" "+r.path, func(t *testing.T) {
+			req := httptest.NewRequest(r.method, r.path, bytes.NewBufferString(r.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != fiber.StatusNotFound {
+				t.Errorf("expected 404, got %d", resp.StatusCode)
+			}
+		})
+	}
+}
+
+// TestMissingSubjectIsUnauthorized checks a request without an authenticated
+// subject stops at 401.
+func TestMissingSubjectIsUnauthorized(t *testing.T) {
+	h := alert.NewAlertHandlerWithChecker(stubPortfolio{}, stubAlertStore{}, stubSummarizer{}, "")
+	app := fiber.New(fiber.Config{})
+	app.Get("/portfolios/:slug/alerts", h.List)
+
+	resp, err := app.Test(httptest.NewRequest("GET", "/portfolios/mine/alerts", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != fiber.StatusUnauthorized {
+		t.Errorf("expected 401, got %d", resp.StatusCode)
+	}
+}

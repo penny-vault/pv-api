@@ -262,7 +262,13 @@ func (o *orchestrator) fail(ctx context.Context, portfolioID, runID uuid.UUID, s
 	}
 	// Manual runs do not emit alert emails, including failure alerts; the user
 	// initiating the run sees the error directly. Only scheduled runs notify.
-	if o.notifier != nil && scheduled {
+	// A cancelled ctx means pvapi is shutting down (runner timeouts use their
+	// own derived context): the run was interrupted, not failed, and the
+	// startup sweep records it, so there is nothing to tell the user.
+	if ctx.Err() != nil {
+		log.Info().Stringer("portfolio_id", portfolioID).Stringer("run_id", runID).
+			Msg("run interrupted by shutdown; skipping notifications")
+	} else if o.notifier != nil && scheduled {
 		if notifyErr := o.notifier.NotifyRunComplete(ctx, portfolioID, runID, false); notifyErr != nil {
 			log.Warn().Err(notifyErr).Stringer("portfolio_id", portfolioID).Msg("alert notification failed")
 		}
