@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Alert endpoints return 404 for a portfolio the caller does not own,
+  instead of continuing as if it existed.
+
 ## [3.5.0] - 2026-12-06
 
 ### Added
