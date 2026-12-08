@@ -1462,7 +1462,9 @@ type StrategyDescribe struct {
 	Parameters  []StrategyParameter `json:"parameters"`
 	Presets     *[]StrategyPreset   `json:"presets,omitempty"`
 	Schedule    string              `json:"schedule"`
-	ShortCode   string              `json:"shortCode"`
+
+	// Shortcode Lowercase, as the strategy's describe output spells it.
+	Shortcode string `json:"shortcode"`
 }
 
 // StrategyInstallState defines model for StrategyInstallState.
