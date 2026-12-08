@@ -77,9 +77,12 @@ func Get(ctx context.Context, pool *pgxpool.Pool, shortCode string) (Strategy, e
 // GetByCloneURL returns the strategy row whose clone_url matches. Used by the
 // sync loop to look up existing records by repository identity rather than
 // short code, since the short code is authoritative from the binary itself.
+// When more than one row shares the clone URL, the installed one wins.
 func GetByCloneURL(ctx context.Context, pool *pgxpool.Pool, cloneURL string) (Strategy, error) {
 	row := pool.QueryRow(ctx,
-		`SELECT `+strategyColumns+` FROM strategies WHERE clone_url = $1 LIMIT 1`,
+		`SELECT `+strategyColumns+` FROM strategies WHERE clone_url = $1
+		  ORDER BY (installed_ver IS NULL), updated_at DESC
+		  LIMIT 1`,
 		cloneURL,
 	)
 	s, err := scan(row)
@@ -109,6 +112,23 @@ func Upsert(ctx context.Context, pool *pgxpool.Pool, s Strategy) error {
 		s.Description, s.Categories, s.Stars)
 	if err != nil {
 		return fmt.Errorf("upsert strategy %s: %w", s.ShortCode, err)
+	}
+	return nil
+}
+
+// DeleteUninstalledDuplicates removes rows that share cloneURL with the
+// strategy keepShortCode but never installed. These are left behind when an
+// install fails before the binary reports its real short code, so the failure
+// is recorded under the repo name instead.
+func DeleteUninstalledDuplicates(ctx context.Context, pool *pgxpool.Pool, cloneURL, keepShortCode string) error {
+	_, err := pool.Exec(ctx, `
+		DELETE FROM strategies
+		 WHERE clone_url     = $1
+		   AND short_code   <> $2
+		   AND installed_ver IS NULL
+	`, cloneURL, keepShortCode)
+	if err != nil {
+		return fmt.Errorf("delete uninstalled duplicates of %s: %w", keepShortCode, err)
 	}
 	return nil
 }

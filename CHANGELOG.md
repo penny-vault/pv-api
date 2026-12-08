@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `GET /strategies` no longer lists a duplicate entry, named after the
+  repository, for a strategy whose install once failed.
+
 ## [3.6.0] - 2026-12-06
 
 ### Added

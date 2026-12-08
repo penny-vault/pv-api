@@ -42,6 +42,10 @@ func (p PoolStore) Upsert(ctx context.Context, s Strategy) error {
 	return Upsert(ctx, p.Pool, s)
 }
 
+func (p PoolStore) DeleteUninstalledDuplicates(ctx context.Context, cloneURL, keepShortCode string) error {
+	return DeleteUninstalledDuplicates(ctx, p.Pool, cloneURL, keepShortCode)
+}
+
 func (p PoolStore) MarkSuccess(ctx context.Context, shortCode, version, kind, ref string, describe []byte) error {
 	return MarkSuccess(ctx, p.Pool, shortCode, version, kind, ref, describe)
 }

@@ -70,12 +70,30 @@ func (f *fakeStore) Get(_ context.Context, sc string) (strategy.Strategy, error)
 }
 
 func (f *fakeStore) GetByCloneURL(_ context.Context, cloneURL string) (strategy.Strategy, error) {
+	var match *strategy.Strategy
 	for _, v := range f.rows {
-		if v.CloneURL == cloneURL {
+		if v.CloneURL != cloneURL {
+			continue
+		}
+		if v.InstalledVer != nil {
 			return v, nil
 		}
+		row := v
+		match = &row
+	}
+	if match != nil {
+		return *match, nil
 	}
 	return strategy.Strategy{}, strategy.ErrNotFound
+}
+
+func (f *fakeStore) DeleteUninstalledDuplicates(_ context.Context, cloneURL, keepShortCode string) error {
+	for shortCode, row := range f.rows {
+		if row.CloneURL == cloneURL && shortCode != keepShortCode && row.InstalledVer == nil {
+			delete(f.rows, shortCode)
+		}
+	}
+	return nil
 }
 
 func (f *fakeStore) Upsert(_ context.Context, s strategy.Strategy) error {
@@ -251,6 +269,110 @@ var _ = Describe("Syncer.Tick", func() {
 		Expect(store.failures[0].version).To(Equal("v1.0.0"))
 		Expect(*store.rows["fake"].InstalledVer).To(Equal("v0.9.0"), "installed_ver is preserved on failure")
 		Expect(*store.rows["fake"].InstallError).To(ContainSubstring("build failed"))
+	})
+
+	It("records a failure on the existing row when the short code differs from the repo name", func() {
+		store := newFakeStore()
+		prev := "v0.9.0"
+		store.rows["adm"] = strategy.Strategy{
+			ShortCode:        "adm",
+			RepoName:         "accelerating-dual-momentum",
+			CloneURL:         "file:///tmp/adm.git",
+			IsOfficial:       true,
+			InstalledVer:     &prev,
+			LastAttemptedVer: &prev,
+		}
+
+		discovery := func(_ context.Context) ([]strategy.Listing, error) {
+			return []strategy.Listing{{Name: "accelerating-dual-momentum", Owner: "penny-vault", CloneURL: "file:///tmp/adm.git"}}, nil
+		}
+		resolveVer := func(_ context.Context, _ string) (string, error) { return "v1.0.0", nil }
+		installer := func(_ context.Context, _ strategy.InstallRequest) (*strategy.InstallResult, error) {
+			return nil, errors.New("build failed")
+		}
+
+		s := strategy.NewSyncer(store, strategy.SyncerOptions{
+			Discovery: discovery, ResolveVer: resolveVer, Installer: installer,
+			OfficialDir: "/tmp", Concurrency: 1,
+		})
+		Expect(s.Tick(context.Background())).To(Succeed())
+
+		Expect(store.rows).To(HaveLen(1), "no row is created under the repo name")
+		Expect(store.failures).To(HaveLen(1))
+		Expect(store.failures[0].shortCode).To(Equal("adm"))
+		Expect(*store.rows["adm"].InstallError).To(ContainSubstring("build failed"))
+	})
+
+	It("removes the repo-name failure row once an install succeeds", func() {
+		store := newFakeStore()
+		attempted := "v0.9.0"
+		failed := "build failed"
+		store.rows["accelerating-dual-momentum"] = strategy.Strategy{
+			ShortCode:        "accelerating-dual-momentum",
+			RepoName:         "accelerating-dual-momentum",
+			CloneURL:         "file:///tmp/adm.git",
+			IsOfficial:       true,
+			LastAttemptedVer: &attempted,
+			InstallError:     &failed,
+		}
+
+		discovery := func(_ context.Context) ([]strategy.Listing, error) {
+			return []strategy.Listing{{Name: "accelerating-dual-momentum", Owner: "penny-vault", CloneURL: "file:///tmp/adm.git"}}, nil
+		}
+		resolveVer := func(_ context.Context, _ string) (string, error) { return "v1.0.0", nil }
+		installer := func(_ context.Context, _ strategy.InstallRequest) (*strategy.InstallResult, error) {
+			return &strategy.InstallResult{
+				ArtifactRef:  "/tmp/adm.bin",
+				DescribeJSON: []byte(`{"shortcode":"adm","name":"ADM","parameters":[],"schedule":"@monthend","benchmark":"SPY"}`),
+				ShortCode:    "adm",
+			}, nil
+		}
+
+		s := strategy.NewSyncer(store, strategy.SyncerOptions{
+			Discovery: discovery, ResolveVer: resolveVer, Installer: installer,
+			OfficialDir: "/tmp", Concurrency: 1,
+		})
+		Expect(s.Tick(context.Background())).To(Succeed())
+
+		Expect(store.rows).To(HaveKey("adm"))
+		Expect(store.rows).NotTo(HaveKey("accelerating-dual-momentum"))
+	})
+
+	It("removes leftover failure rows for an up-to-date strategy", func() {
+		store := newFakeStore()
+		installed := "v1.0.0"
+		failed := "build failed"
+		store.rows["adm"] = strategy.Strategy{
+			ShortCode:        "adm",
+			CloneURL:         "file:///tmp/adm.git",
+			IsOfficial:       true,
+			InstalledVer:     &installed,
+			LastAttemptedVer: &installed,
+		}
+		store.rows["accelerating-dual-momentum"] = strategy.Strategy{
+			ShortCode:        "accelerating-dual-momentum",
+			CloneURL:         "file:///tmp/adm.git",
+			IsOfficial:       true,
+			LastAttemptedVer: &installed,
+			InstallError:     &failed,
+		}
+
+		discovery := func(_ context.Context) ([]strategy.Listing, error) {
+			return []strategy.Listing{{Name: "accelerating-dual-momentum", Owner: "penny-vault", CloneURL: "file:///tmp/adm.git"}}, nil
+		}
+		resolveVer := func(_ context.Context, _ string) (string, error) { return "v1.0.0", nil }
+		installer := func(_ context.Context, _ strategy.InstallRequest) (*strategy.InstallResult, error) {
+			return nil, errors.New("should not be called")
+		}
+
+		s := strategy.NewSyncer(store, strategy.SyncerOptions{
+			Discovery: discovery, ResolveVer: resolveVer, Installer: installer,
+			OfficialDir: "/tmp", Concurrency: 1,
+		})
+		Expect(s.Tick(context.Background())).To(Succeed())
+
+		Expect(store.rows).To(HaveLen(1))
+		Expect(store.rows).To(HaveKey("adm"))
 	})
 
 	It("skips an install when remote version has not changed", func() {

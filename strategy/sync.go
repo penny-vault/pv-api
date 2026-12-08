@@ -56,6 +56,7 @@ type Store interface {
 	Get(ctx context.Context, shortCode string) (Strategy, error)
 	GetByCloneURL(ctx context.Context, cloneURL string) (Strategy, error)
 	Upsert(ctx context.Context, s Strategy) error
+	DeleteUninstalledDuplicates(ctx context.Context, cloneURL, keepShortCode string) error
 	MarkSuccess(ctx context.Context, shortCode, version, kind, ref string, describe []byte) error
 	MarkFailure(ctx context.Context, shortCode, version, errText string) error
 	LookupArtifact(ctx context.Context, cloneURL, ver string) (string, error)
@@ -142,9 +143,10 @@ func (s *Syncer) Tick(ctx context.Context) error {
 	log.Info().Int("count", len(listings)).Msg("strategy sync tick: discovered listings")
 
 	type job struct {
-		listing Listing
-		version string
-		dest    string
+		listing        Listing
+		version        string
+		dest           string
+		knownShortCode string
 	}
 	var jobs []job
 
@@ -155,6 +157,12 @@ func (s *Syncer) Tick(ctx context.Context) error {
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			log.Warn().Err(err).Str("clone_url", l.CloneURL).Msg("get strategy row failed")
 			continue
+		}
+
+		if existing.InstalledVer != nil {
+			if err := s.store.DeleteUninstalledDuplicates(ctx, l.CloneURL, existing.ShortCode); err != nil {
+				log.Warn().Err(err).Str("short_code", existing.ShortCode).Msg("delete leftover failure rows failed")
+			}
 		}
 
 		remote, err := s.opts.ResolveVer(ctx, l.CloneURL)
@@ -186,7 +194,7 @@ func (s *Syncer) Tick(ctx context.Context) error {
 			Str("version", remote).
 			Msg("strategy queued for install")
 		dest := filepath.Join(s.opts.OfficialDir, l.Owner, l.Name, remote)
-		jobs = append(jobs, job{listing: l, version: remote, dest: dest})
+		jobs = append(jobs, job{listing: l, version: remote, dest: dest, knownShortCode: existing.ShortCode})
 	}
 
 	log.Info().Int("queued", len(jobs)).Msg("strategy sync tick: install queue ready")
@@ -200,14 +208,16 @@ func (s *Syncer) Tick(ctx context.Context) error {
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			s.runInstall(ctx, j.listing, j.version, j.dest)
+			s.runInstall(ctx, j.listing, j.version, j.dest, j.knownShortCode)
 		}()
 	}
 	wg.Wait()
 	return nil
 }
 
-func (s *Syncer) runInstall(ctx context.Context, l Listing, version, dest string) {
+// runInstall installs one listing. knownShortCode is the short code of the
+// repo's existing row, or empty when the repo has none yet.
+func (s *Syncer) runInstall(ctx context.Context, l Listing, version, dest, knownShortCode string) {
 	installer := s.opts.Installer
 	kind := artifactKindBinary
 	if s.opts.RunnerMode == "docker" {
@@ -215,9 +225,13 @@ func (s *Syncer) runInstall(ctx context.Context, l Listing, version, dest string
 		kind = artifactKindImage
 	}
 
-	// failureKey is a best-effort key used only for failure rows where we could
-	// not determine the real short code from the binary.
-	failureKey := l.Name
+	// A failed install never learns the short code from the binary, so record
+	// the failure on the repo's existing row. Only a repo with no row yet falls
+	// back to its name; the next successful install removes that row.
+	failureKey := knownShortCode
+	if failureKey == "" {
+		failureKey = l.Name
+	}
 
 	recordFailure := func(errText string) {
 		failRow := Strategy{
@@ -293,6 +307,9 @@ func (s *Syncer) runInstall(ctx context.Context, l Listing, version, dest string
 	if err := s.store.MarkSuccess(ctx, shortCode, version, kind, result.ArtifactRef, result.DescribeJSON); err != nil {
 		log.Warn().Err(err).Str("short_code", shortCode).Msg("mark success failed")
 		return
+	}
+	if err := s.store.DeleteUninstalledDuplicates(ctx, l.CloneURL, shortCode); err != nil {
+		log.Warn().Err(err).Str("short_code", shortCode).Msg("delete leftover failure rows failed")
 	}
 	if s.opts.Stats != nil {
 		sc := shortCode
