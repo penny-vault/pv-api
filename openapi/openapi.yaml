@@ -2500,9 +2500,10 @@ components:
 
     StrategyDescribe:
       type: object
-      required: [shortCode, name, parameters, schedule, benchmark]
+      required: [shortcode, name, parameters, schedule, benchmark]
       properties:
-        shortCode:
+        shortcode:
+          description: Lowercase, as the strategy's describe output spells it.
           type: string
         name:
           type: string
