@@ -15,7 +15,7 @@ require (
 	github.com/lestrrat-go/jwx/v3 v3.5.1
 	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.3
-	github.com/oapi-codegen/runtime v1.9.1
+	github.com/oapi-codegen/runtime v1.10.0
 	github.com/penny-vault/pvbt v0.16.0
 	golang.org/x/mod v0.43.0
 	modernc.org/sqlite v1.64.0
