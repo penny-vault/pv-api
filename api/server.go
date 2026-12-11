@@ -113,6 +113,7 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 	app.Use(loggerMiddleware())
 
 	app.Get("/healthz", Healthz)
+	app.Get("/.well-known/apple-app-site-association", AppleAppSiteAssociation)
 	RegisterDocsRoutes(app)
 
 	auth, err := NewAuthMiddleware(ctx, conf.Auth)

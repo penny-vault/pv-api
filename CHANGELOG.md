@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-11
+
+### Added
+- `GET /.well-known/apple-app-site-association` associates the API host with
+  the Penny Vault Apple app, so the app can complete broker sign-in.
+
 ## [3.6.1] - 2026-12-07
 
 ### Fixed
@@ -316,7 +322,8 @@ nothing from 0.1.0 carries forward; treat this as a new product.
 ### Added
 - Tests for postgresql schema and functions
 
-[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.6.1...HEAD
+[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.7.0...HEAD
+[3.7.0]: https://github.com/penny-vault/pv-api/compare/v3.6.1...v3.7.0
 [3.6.1]: https://github.com/penny-vault/pv-api/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/penny-vault/pv-api/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/penny-vault/pv-api/compare/v3.4.1...v3.5.0
