@@ -53,6 +53,18 @@ var _ = Describe("NewApp", func() {
 		Expect(string(body)).To(Equal("ok"))
 	})
 
+	It("serves the apple-app-site-association file without a JWT", func() {
+		app := newApp()
+		resp, err := app.Test(httptest.NewRequest("GET", "/.well-known/apple-app-site-association", nil))
+		Expect(err).NotTo(HaveOccurred())
+		defer resp.Body.Close()
+		Expect(resp.StatusCode).To(Equal(200))
+		Expect(resp.Header.Get("Content-Type")).To(HavePrefix("application/json"))
+		body, err := io.ReadAll(resp.Body)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(body)).To(MatchJSON(`{"webcredentials":{"apps":["MBF983NJY2.com.pennyvault.app"]}}`))
+	})
+
 	It("rejects a request to /api/v3/portfolios without a JWT", func() {
 		app := newApp()
 		resp, err := app.Test(httptest.NewRequest("GET", "/api/v3/portfolios", nil))
