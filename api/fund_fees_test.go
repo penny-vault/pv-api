@@ -293,6 +293,125 @@ var _ = Describe("POST /security/fees", func() {
 	})
 })
 
+var _ = Describe("GET /security/{compositeFigi}/fees and /fees/history", func() {
+	// 2024-03-15 03:00 UTC is still 2024-03-14 in New York.
+	today := func() time.Time { return time.Date(2024, 3, 15, 3, 0, 0, 0, time.UTC) }
+
+	get := func(reader api.FundFeeReader, path string) (int, string) {
+		app := fiber.New()
+		api.RegisterFundFeeRoutes(app, reader, today)
+		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
+		Expect(err).NotTo(HaveOccurred())
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		Expect(err).NotTo(HaveOccurred())
+		return resp.StatusCode, string(body)
+	}
+
+	entry := func(reader api.FundFeeReader, path string) openapi.FundFeesEntry {
+		status, body := get(reader, path)
+		Expect(status).To(Equal(fiber.StatusOK), body)
+		var decoded openapi.FundFeesEntry
+		Expect(json.Unmarshal([]byte(body), &decoded)).To(Succeed())
+		return decoded
+	}
+
+	effectiveDates := func(found openapi.FundFeesEntry) []string {
+		dates := make([]string, 0, len(found.Fees))
+		for _, fee := range found.Fees {
+			dates = append(dates, fee.EffectiveDate.String())
+		}
+		return dates
+	}
+
+	var trustReader *fakeFundFeeReader
+	BeforeEach(func() {
+		trustReader = &fakeFundFeeReader{feeData: api.FundFeeData{
+			AssetTypes: map[string]string{"TRUST0000001": "ETF", "STOCK0000001": "CS"},
+			Fees: map[string][]openapi.FundFees{"TRUST0000001": {
+				trustFee("TRUST0000001", "2022-01-01", "2022-03-10", 0.0040),
+				trustFee("TRUST0000001", "2023-01-01", "2023-03-10", 0.0041),
+				trustFee("TRUST0000001", "2024-01-01", "2024-03-15", 0.0042),
+			}},
+		}}
+	})
+
+	Describe("/fees", func() {
+		It("does not return a row filed after asOf", func() {
+			found := entry(trustReader, "/security/TRUST0000001/fees?asOf=2024-02-01")
+			Expect(trustReader.requested).To(Equal([][]string{{"TRUST0000001"}}))
+			Expect(found.CompositeFigi).To(Equal("TRUST0000001"))
+			Expect(found.Status).To(Equal(openapi.Fees))
+			Expect(effectiveDates(found)).To(Equal([]string{"2023-01-01"}))
+		})
+
+		It("uses today in New York when asOf is omitted", func() {
+			found := entry(trustReader, "/security/TRUST0000001/fees")
+			Expect(effectiveDates(found)).To(Equal([]string{"2023-01-01"}))
+		})
+
+		It("reports a stock as not a fund rather than 404", func() {
+			found := entry(trustReader, "/security/STOCK0000001/fees")
+			Expect(found.Status).To(Equal(openapi.NotAFund))
+			Expect(found.Fees).To(BeEmpty())
+		})
+
+		It("reports an unknown FIGI rather than 404", func() {
+			found := entry(trustReader, "/security/UNKNOWN00001/fees")
+			Expect(found.Status).To(Equal(openapi.Unknown))
+			Expect(found.AssetType).To(BeNil())
+		})
+	})
+
+	Describe("/fees/history", func() {
+		It("returns every row ordered by effective date", func() {
+			found := entry(trustReader, "/security/TRUST0000001/fees/history")
+			Expect(found.Status).To(Equal(openapi.Fees))
+			Expect(effectiveDates(found)).To(Equal([]string{"2022-01-01", "2023-01-01", "2024-01-01"}))
+		})
+
+		It("drops rows filed after asOf", func() {
+			found := entry(trustReader, "/security/TRUST0000001/fees/history?asOf=2024-03-14")
+			Expect(effectiveDates(found)).To(Equal([]string{"2022-01-01", "2023-01-01"}))
+		})
+
+		It("reports noData when every row was filed after asOf", func() {
+			found := entry(trustReader, "/security/TRUST0000001/fees/history?asOf=2021-01-01")
+			Expect(found.Status).To(Equal(openapi.NoData))
+			Expect(found.Fees).To(BeEmpty())
+		})
+	})
+
+	DescribeTable("rejects a malformed asOf with 422",
+		func(path string) {
+			reader := &fakeFundFeeReader{}
+			status, _ := get(reader, path)
+			Expect(status).To(Equal(fiber.StatusUnprocessableEntity))
+			Expect(reader.requested).To(BeEmpty())
+		},
+		Entry("current", "/security/TRUST0000001/fees?asOf=03/15/2024"),
+		Entry("history", "/security/TRUST0000001/fees/history?asOf=2024-13-01"),
+	)
+
+	DescribeTable("returns 500 when reading fees fails",
+		func(path string) {
+			status, _ := get(&fakeFundFeeReader{err: errors.New("boom")}, path)
+			Expect(status).To(Equal(fiber.StatusInternalServerError))
+		},
+		Entry("current", "/security/TRUST0000001/fees"),
+		Entry("history", "/security/TRUST0000001/fees/history"),
+	)
+
+	DescribeTable("returns 501 when no reader is configured",
+		func(path string) {
+			status, _ := get(nil, path)
+			Expect(status).To(Equal(fiber.StatusNotImplemented))
+		},
+		Entry("current", "/security/TRUST0000001/fees"),
+		Entry("history", "/security/TRUST0000001/fees/history"),
+	)
+})
+
 // Runs against temporary assets and fund_fees tables, so the database is
 // left unchanged.
 var _ = Describe("PVDataFundFees smoke", Ordered, func() {

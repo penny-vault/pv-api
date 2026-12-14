@@ -1705,6 +1705,9 @@ type TransactionsResponse struct {
 	Items []Transaction `json:"items"`
 }
 
+// FundFeesCompositeFigi defines model for FundFeesCompositeFigi.
+type FundFeesCompositeFigi = string
+
 // PortfolioSlug defines model for PortfolioSlug.
 type PortfolioSlug = string
 
@@ -1818,6 +1821,18 @@ type UpgradePortfolioStrategyJSONBody struct {
 type SearchSecuritiesParams struct {
 	// Q Text to search for. Omitted or empty returns an empty array.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// GetSecurityFeesParams defines parameters for GetSecurityFees.
+type GetSecurityFeesParams struct {
+	// AsOf Only rows filed on or before this date are used. Defaults to today.
+	AsOf *openapi_types.Date `form:"asOf,omitempty" json:"asOf,omitempty"`
+}
+
+// GetSecurityFeesHistoryParams defines parameters for GetSecurityFeesHistory.
+type GetSecurityFeesHistoryParams struct {
+	// AsOf Only rows filed on or before this date are returned. Defaults to no limit.
+	AsOf *openapi_types.Date `form:"asOf,omitempty" json:"asOf,omitempty"`
 }
 
 // DescribeStrategyParams defines parameters for DescribeStrategy.

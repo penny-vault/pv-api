@@ -1337,6 +1337,86 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /security/{compositeFigi}/fees:
+    get:
+      tags: [Securities]
+      operationId: getSecurityFees
+      summary: Fund fees for one security
+      description: >
+        Returns the single fee row a backtest could have known on `asOf`
+        (default today): the row with the latest `effectiveDate` among rows
+        with `filed` on or before `asOf`. The answer is the entry
+        `POST /security/fees` gives for this FIGI; a security without fees
+        is reported through `status`, not a 404.
+      parameters:
+        - $ref: '#/components/parameters/FundFeesCompositeFigi'
+        - name: asOf
+          in: query
+          required: false
+          description: Only rows filed on or before this date are used. Defaults to today.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The security's fee entry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundFeesEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /security/{compositeFigi}/fees/history:
+    get:
+      tags: [Securities]
+      operationId: getSecurityFeesHistory
+      summary: Fund fee history for one security
+      description: >
+        Returns every fee row filed on or before `asOf` (every row when
+        `asOf` is omitted), ordered by `effectiveDate`. To find the ratio in
+        force on a given day, use the latest row whose `effectiveDate` is on
+        or before that day. The answer is the entry `POST /security/fees`
+        gives for this FIGI with `history`.
+      parameters:
+        - $ref: '#/components/parameters/FundFeesCompositeFigi'
+        - name: asOf
+          in: query
+          required: false
+          description: Only rows filed on or before this date are returned. Defaults to no limit.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The security's fee entry with its full history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundFeesEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -1354,6 +1434,14 @@ components:
       schema:
         type: string
         pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    FundFeesCompositeFigi:
+      name: compositeFigi
+      in: path
+      required: true
+      description: Composite FIGI of the security, as `/security` returns it.
+      schema:
+        type: string
+        example: BBG000BDTBL9
     SecuritiesFilter:
       name: securities
       in: query

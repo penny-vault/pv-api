@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `POST /security/fees` returns expense ratios and loads for a batch of
   funds, current, as known on a past date, or as a full history.
+- `GET /security/{compositeFigi}/fees` and
+  `GET /security/{compositeFigi}/fees/history` return the same for a
+  single fund.
 
 ## [3.7.0] - 2026-12-11
 
