@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-13
+
 ### Added
 - `POST /security/fees` returns expense ratios and loads for a batch of
   funds, current, as known on a past date, or as a full history.
@@ -329,7 +331,8 @@ nothing from 0.1.0 carries forward; treat this as a new product.
 ### Added
 - Tests for postgresql schema and functions
 
-[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.7.0...HEAD
+[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.8.0...HEAD
+[3.8.0]: https://github.com/penny-vault/pv-api/compare/v3.7.0...v3.8.0
 [3.7.0]: https://github.com/penny-vault/pv-api/compare/v3.6.1...v3.7.0
 [3.6.1]: https://github.com/penny-vault/pv-api/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/penny-vault/pv-api/compare/v3.5.0...v3.6.0
