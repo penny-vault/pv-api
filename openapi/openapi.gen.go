@@ -95,6 +95,51 @@ func (e DrawdownMeasure) Valid() bool {
 	}
 }
 
+// Defines values for FundFeesMethod.
+const (
+	Computed   FundFeesMethod = "computed"
+	Prospectus FundFeesMethod = "prospectus"
+	Reported   FundFeesMethod = "reported"
+)
+
+// Valid indicates whether the value is a known member of the FundFeesMethod enum.
+func (e FundFeesMethod) Valid() bool {
+	switch e {
+	case Computed:
+		return true
+	case Prospectus:
+		return true
+	case Reported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FundFeesStatus.
+const (
+	Fees     FundFeesStatus = "fees"
+	NoData   FundFeesStatus = "noData"
+	NotAFund FundFeesStatus = "notAFund"
+	Unknown  FundFeesStatus = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the FundFeesStatus enum.
+func (e FundFeesStatus) Valid() bool {
+	switch e {
+	case Fees:
+		return true
+	case NoData:
+		return true
+	case NotAFund:
+		return true
+	case Unknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HoldingsImpactPeriodPeriod.
 const (
 	HoldingsImpactPeriodPeriodInception HoldingsImpactPeriodPeriod = "inception"
@@ -752,6 +797,83 @@ type DrawdownMeasure string
 type EmailSummaryRequest struct {
 	Recipient openapi_types.Email `json:"recipient"`
 }
+
+// FundFees One fee row for a fund. Every ratio, load and fee is a fraction, not a percent: 0.0003 means 0.03%. A null value means the source did not state it; it does not mean zero.
+type FundFees struct {
+	// ClassId SEC class identifier.
+	ClassId       *string `json:"classId"`
+	CompositeFigi string  `json:"compositeFigi"`
+
+	// EffectiveDate Date the fees took effect.
+	EffectiveDate openapi_types.Date `json:"effectiveDate"`
+
+	// Filed Date the SEC received the filing.
+	Filed openapi_types.Date `json:"filed"`
+
+	// GrossExpenseRatio Total annual expense ratio before fee waivers, as a fraction.
+	GrossExpenseRatio *float64 `json:"grossExpenseRatio"`
+
+	// InterestExpenseRatio Interest on borrowings, as a fraction of average net assets. Included in netExpenseRatio; never add the two. It is the interest part of that total, shown on its own: for a closed-end fund with netExpenseRatio 0.0379 and interestExpenseRatio 0.0216, the fund's cost is 3.79%, not 5.95%. Reported by closed-end funds only.
+	InterestExpenseRatio *float64 `json:"interestExpenseRatio"`
+
+	// MaxDeferredLoad Maximum deferred sales charge, as a fraction.
+	MaxDeferredLoad *float64 `json:"maxDeferredLoad"`
+
+	// MaxFrontLoad Maximum sales charge on purchases, as a fraction of the offering price.
+	MaxFrontLoad *float64 `json:"maxFrontLoad"`
+
+	// Method `prospectus`: from a prospectus fee table. `reported`: an expense ratio stated in an annual or quarterly report. `computed`: total expenses over average net assets from an annual or quarterly report.
+	Method FundFeesMethod `json:"method"`
+
+	// NetExpenseRatio Total annual expense ratio after fee waivers, as a fraction of average net assets. This is always the fund's full cost; use it alone. Mutual funds and ETFs: the prospectus fee table's total after waivers, which SEC rules require to include acquired fund fees and interest expense when the fund has them. Closed-end funds: the total expense ratio including interest on borrowings; interestExpenseRatio states the interest part of this total on its own. Commodity trusts (GLD, IAU, SLV, USO): total expenses over average net assets, so every kind of expense is included.
+	NetExpenseRatio float64 `json:"netExpenseRatio"`
+
+	// RedemptionFee Redemption fee, as a fraction of the amount redeemed.
+	RedemptionFee *float64 `json:"redemptionFee"`
+
+	// SeriesId SEC series identifier.
+	SeriesId *string `json:"seriesId"`
+
+	// SourceAccession SEC accession number of the filing.
+	SourceAccession string `json:"sourceAccession"`
+
+	// SourceForm SEC form the row came from.
+	SourceForm string `json:"sourceForm"`
+
+	// Ticker Ticker at the time of the row.
+	Ticker string `json:"ticker"`
+}
+
+// FundFeesMethod `prospectus`: from a prospectus fee table. `reported`: an expense ratio stated in an annual or quarterly report. `computed`: total expenses over average net assets from an annual or quarterly report.
+type FundFeesMethod string
+
+// FundFeesEntry defines model for FundFeesEntry.
+type FundFeesEntry struct {
+	// AssetType pv-data asset type (for example ETF, MF, CEF, ETN, CS); null when pv-data has no asset record.
+	AssetType     *string `json:"assetType"`
+	CompositeFigi string  `json:"compositeFigi"`
+
+	// Fees Ordered by `effectiveDate`. Empty unless `status` is `fees`.
+	Fees []FundFees `json:"fees"`
+
+	// Status `fees`: `fees` holds at least one row. `notAFund`: the security is not a fund (common or preferred stock, ADR, economic or synthetic series); it carries no fund expenses. `noData`: the security is or may be a fund, but no fee row qualifies; its fees are unknown, not zero. `unknown`: pv-data does not know this FIGI.
+	Status FundFeesStatus `json:"status"`
+}
+
+// FundFeesRequest defines model for FundFeesRequest.
+type FundFeesRequest struct {
+	// AsOf Only rows filed on or before this date are used. Defaults to today without `history`, and to no limit with it.
+	AsOf *openapi_types.Date `json:"asOf,omitempty"`
+
+	// Figis Composite FIGIs to look up. Duplicates are returned once.
+	Figis []string `json:"figis"`
+
+	// History Return every qualifying row instead of only the latest.
+	History *bool `json:"history,omitempty"`
+}
+
+// FundFeesStatus `fees`: `fees` holds at least one row. `notAFund`: the security is not a fund (common or preferred stock, ADR, economic or synthetic series); it carries no fund expenses. `noData`: the security is or may be a fund, but no fee row qualifies; its fees are unknown, not zero. `unknown`: pv-data does not know this FIGI.
+type FundFeesStatus string
 
 // HistoricalHolding Position reconstructed by replaying transactions. lastTradeValue is
 // quantity × last trade price seen in the transaction log, not a
@@ -1727,3 +1849,6 @@ type UpdatePortfolioNotificationPreferencesJSONRequestBody = NotificationPrefere
 
 // UpgradePortfolioStrategyJSONRequestBody defines body for UpgradePortfolioStrategy for application/json ContentType.
 type UpgradePortfolioStrategyJSONRequestBody UpgradePortfolioStrategyJSONBody
+
+// GetFundFeesJSONRequestBody defines body for GetFundFees for application/json ContentType.
+type GetFundFeesJSONRequestBody = FundFeesRequest

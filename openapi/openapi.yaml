@@ -1286,6 +1286,57 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /security/fees:
+    post:
+      tags: [Securities]
+      operationId: getFundFees
+      summary: Fund fees for a batch of securities
+      description: >
+        Returns expense ratios and loads for each requested security, sourced
+        from SEC EDGAR filings. Covers mutual funds, ETFs, closed-end funds
+        that tag their fee tables (from 2026 on), and the GLD, IAU, SLV and
+        USO trusts; ETNs are not covered.
+
+
+        Without `history`, each entry holds the single row a backtest could
+        have known on `asOf` (default today): the row with the latest
+        `effectiveDate` among rows with `filed` on or before `asOf`. That row
+        can take effect after `asOf` when a prospectus is filed ahead of its
+        effective date.
+
+
+        With `history`, each entry holds every row filed on or before `asOf`
+        (every row when `asOf` is omitted), ordered by `effectiveDate`. To find
+        the ratio in force on a given day, use the latest row whose
+        `effectiveDate` is on or before that day.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FundFeesRequest'
+      responses:
+        '200':
+          description: One entry per distinct requested FIGI, in request order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FundFeesEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -2576,6 +2627,164 @@ components:
         compositeFigi:
           type: string
           example: BBG000BDTBL9
+
+    FundFeesRequest:
+      type: object
+      required: [figis]
+      properties:
+        figis:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: Composite FIGIs to look up. Duplicates are returned once.
+          items:
+            type: string
+            example: BBG000BDTBL9
+        asOf:
+          type: string
+          format: date
+          description: Only rows filed on or before this date are used. Defaults to today without `history`, and to no limit with it.
+        history:
+          type: boolean
+          default: false
+          description: Return every qualifying row instead of only the latest.
+
+    FundFeesStatus:
+      type: string
+      enum: [fees, notAFund, noData, unknown]
+      description: >
+        `fees`: `fees` holds at least one row.
+        `notAFund`: the security is not a fund (common or preferred stock, ADR,
+        economic or synthetic series); it carries no fund expenses.
+        `noData`: the security is or may be a fund, but no fee row qualifies;
+        its fees are unknown, not zero.
+        `unknown`: pv-data does not know this FIGI.
+
+    FundFeesEntry:
+      type: object
+      required: [compositeFigi, assetType, status, fees]
+      properties:
+        compositeFigi:
+          type: string
+          example: BBG000BDTBL9
+        assetType:
+          type: string
+          nullable: true
+          description: pv-data asset type (for example ETF, MF, CEF, ETN, CS); null when pv-data has no asset record.
+          example: ETF
+        status:
+          $ref: '#/components/schemas/FundFeesStatus'
+        fees:
+          type: array
+          description: Ordered by `effectiveDate`. Empty unless `status` is `fees`.
+          items:
+            $ref: '#/components/schemas/FundFees'
+
+    FundFees:
+      type: object
+      description: >
+        One fee row for a fund. Every ratio, load and fee is a fraction, not a
+        percent: 0.0003 means 0.03%. A null value means the source did not
+        state it; it does not mean zero.
+      required:
+        - compositeFigi
+        - ticker
+        - effectiveDate
+        - filed
+        - netExpenseRatio
+        - grossExpenseRatio
+        - interestExpenseRatio
+        - maxFrontLoad
+        - maxDeferredLoad
+        - redemptionFee
+        - method
+        - sourceForm
+        - sourceAccession
+        - seriesId
+        - classId
+      properties:
+        compositeFigi:
+          type: string
+          example: BBG000BDTBL9
+        ticker:
+          type: string
+          description: Ticker at the time of the row.
+          example: SPY
+        effectiveDate:
+          type: string
+          format: date
+          description: Date the fees took effect.
+        filed:
+          type: string
+          format: date
+          description: Date the SEC received the filing.
+        netExpenseRatio:
+          type: number
+          format: double
+          description: >
+            Total annual expense ratio after fee waivers, as a fraction of
+            average net assets. This is always the fund's full cost; use it
+            alone. Mutual funds and ETFs: the prospectus fee table's total
+            after waivers, which SEC rules require to include acquired fund
+            fees and interest expense when the fund has them. Closed-end
+            funds: the total expense ratio including interest on borrowings;
+            interestExpenseRatio states the interest part of this total on
+            its own. Commodity trusts (GLD, IAU, SLV, USO): total expenses
+            over average net assets, so every kind of expense is included.
+          example: 0.0009
+        grossExpenseRatio:
+          type: number
+          format: double
+          nullable: true
+          description: Total annual expense ratio before fee waivers, as a fraction.
+        interestExpenseRatio:
+          type: number
+          format: double
+          nullable: true
+          description: >
+            Interest on borrowings, as a fraction of average net assets.
+            Included in netExpenseRatio; never add the two. It is the
+            interest part of that total, shown on its own: for a closed-end
+            fund with netExpenseRatio 0.0379 and interestExpenseRatio 0.0216,
+            the fund's cost is 3.79%, not 5.95%. Reported by closed-end funds
+            only.
+        maxFrontLoad:
+          type: number
+          format: double
+          nullable: true
+          description: Maximum sales charge on purchases, as a fraction of the offering price.
+        maxDeferredLoad:
+          type: number
+          format: double
+          nullable: true
+          description: Maximum deferred sales charge, as a fraction.
+        redemptionFee:
+          type: number
+          format: double
+          nullable: true
+          description: Redemption fee, as a fraction of the amount redeemed.
+        method:
+          type: string
+          enum: [prospectus, reported, computed]
+          description: >
+            `prospectus`: from a prospectus fee table. `reported`: an expense
+            ratio stated in an annual or quarterly report. `computed`: total
+            expenses over average net assets from an annual or quarterly report.
+        sourceForm:
+          type: string
+          description: SEC form the row came from.
+          example: 485BPOS
+        sourceAccession:
+          type: string
+          description: SEC accession number of the filing.
+        seriesId:
+          type: string
+          nullable: true
+          description: SEC series identifier.
+        classId:
+          type: string
+          nullable: true
+          description: SEC class identifier.
 
     AlertFrequency:
       type: string
