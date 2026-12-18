@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /markets/{group}` returns calendar-year and year-to-date total
+  returns for asset classes, U.S. sectors, countries, bond types,
+  commodities and real estate, with the 10-year Treasury yield on the
+  asset classes; `GET /markets` lists the groups and how they link.
+
 ## [3.8.0] - 2026-12-13
 
 ### Added

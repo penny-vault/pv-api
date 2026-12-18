@@ -167,6 +167,24 @@ func (e HoldingsImpactPeriodPeriod) Valid() bool {
 	}
 }
 
+// Defines values for MarketPeriodKind.
+const (
+	MarketPeriodCalendarYear MarketPeriodKind = "year"
+	MarketPeriodYearToDate   MarketPeriodKind = "ytd"
+)
+
+// Valid indicates whether the value is a known member of the MarketPeriodKind enum.
+func (e MarketPeriodKind) Valid() bool {
+	switch e {
+	case MarketPeriodCalendarYear:
+		return true
+	case MarketPeriodYearToDate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MetricFormat.
 const (
 	Number  MetricFormat = "number"
@@ -981,6 +999,78 @@ type HoldingsResponse struct {
 	TotalMarketValue float64            `json:"totalMarketValue"`
 }
 
+// MarketGroupReturns defines model for MarketGroupReturns.
+type MarketGroupReturns struct {
+	// AsOf The most recent close used; null when the group has no closes.
+	AsOf *openapi_types.Date `json:"asOf"`
+	Id   string              `json:"id"`
+
+	// Members The group's members in display order.
+	Members []MarketMember `json:"members"`
+	Name    string         `json:"name"`
+
+	// Periods The complete calendar years, oldest first, then the year to date.
+	Periods []MarketPeriod `json:"periods"`
+
+	// Treasury10Year The 10-year Treasury constant-maturity yield (FRED series DGS10).
+	Treasury10Year *TreasuryYield `json:"treasury10Year,omitempty"`
+}
+
+// MarketGroupSummary defines model for MarketGroupSummary.
+type MarketGroupSummary struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+
+	// OpenedFrom The member that opens this group; null for the top-level group.
+	OpenedFrom *struct {
+		Group  string `json:"group"`
+		Member string `json:"member"`
+	} `json:"openedFrom"`
+}
+
+// MarketMember defines model for MarketMember.
+type MarketMember struct {
+	CompositeFigi string `json:"compositeFigi"`
+
+	// Id Unique within the group.
+	Id   string `json:"id"`
+	Name string `json:"name"`
+
+	// Opens Id of the group this member opens, or null.
+	Opens *string `json:"opens"`
+
+	// Ticker The ETF that represents the member.
+	Ticker string `json:"ticker"`
+}
+
+// MarketMemberReturn defines model for MarketMemberReturn.
+type MarketMemberReturn struct {
+	// Member The member's id.
+	Member string `json:"member"`
+
+	// TotalReturn Total return over the period as a fraction: 0.196 means 19.6%. Null when the ETF has no close on the period's start or end date; null never means zero.
+	TotalReturn *float64 `json:"totalReturn"`
+}
+
+// MarketPeriod defines model for MarketPeriod.
+type MarketPeriod struct {
+	// EndDate The close the period's returns end at: the group's last close of the year, which for the year to date is `asOf`. Null when the group has no close in the year.
+	EndDate *openapi_types.Date `json:"endDate"`
+	Kind    MarketPeriodKind    `json:"kind"`
+
+	// Label The calendar year, or YTD.
+	Label string `json:"label"`
+
+	// Returns One entry per member, best return first, nulls last.
+	Returns []MarketMemberReturn `json:"returns"`
+
+	// StartDate The close the period's returns start from: the group's last close of the prior year. Null when the group has no close in the prior year.
+	StartDate *openapi_types.Date `json:"startDate"`
+}
+
+// MarketPeriodKind defines model for MarketPeriod.Kind.
+type MarketPeriodKind string
+
 // MetricFormat How the value should be rendered. Percent values are decimal (0.1147 = 11.47%).
 type MetricFormat string
 
@@ -1705,6 +1795,22 @@ type TransactionsResponse struct {
 	Items []Transaction `json:"items"`
 }
 
+// TreasuryYield The 10-year Treasury constant-maturity yield (FRED series DGS10).
+type TreasuryYield struct {
+	// ChangeBps Change from `priorYearEnd` to `latest`, in basis points.
+	ChangeBps    int                      `json:"changeBps"`
+	Latest       TreasuryYieldObservation `json:"latest"`
+	PriorYearEnd TreasuryYieldObservation `json:"priorYearEnd"`
+}
+
+// TreasuryYieldObservation defines model for TreasuryYieldObservation.
+type TreasuryYieldObservation struct {
+	Date openapi_types.Date `json:"date"`
+
+	// Value Yield as a fraction; 0.0484 means 4.84%.
+	Value float64 `json:"value"`
+}
+
 // FundFeesCompositeFigi defines model for FundFeesCompositeFigi.
 type FundFeesCompositeFigi = string
 
@@ -1738,6 +1844,12 @@ type Unauthorized = Problem
 
 // UnprocessableEntity RFC 7807 Problem Details.
 type UnprocessableEntity = Problem
+
+// GetMarketGroupReturnsParams defines parameters for GetMarketGroupReturns.
+type GetMarketGroupReturnsParams struct {
+	// Years Number of complete calendar years before the year to date.
+	Years *int `form:"years,omitempty" json:"years,omitempty"`
+}
 
 // GetPortfolioDrawdownsParams defines parameters for GetPortfolioDrawdowns.
 type GetPortfolioDrawdownsParams struct {
