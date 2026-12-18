@@ -13,7 +13,7 @@ require (
 	github.com/jarcoal/httpmock v1.4.2
 	github.com/lestrrat-go/httprc/v3 v3.0.6
 	github.com/lestrrat-go/jwx/v3 v3.5.1
-	github.com/moby/moby/api v1.57.0
+	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.3
 	github.com/oapi-codegen/runtime v1.9.1
 	github.com/penny-vault/pvbt v0.16.0
