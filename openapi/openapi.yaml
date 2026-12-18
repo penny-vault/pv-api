@@ -30,6 +30,8 @@ tags:
     description: Push-notification devices registered by the native apps
   - name: Notifications
     description: Push-notification preferences for a portfolio
+  - name: Markets
+    description: Calendar-year total returns of asset classes and their parts
 
 paths:
   /portfolios:
@@ -1406,6 +1408,94 @@ paths:
                 $ref: '#/components/schemas/FundFeesEntry'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /markets:
+    get:
+      tags: [Markets]
+      operationId: listMarketGroups
+      summary: List the market groups
+      description: >
+        Returns every group the Markets page can show, in display order. A
+        group other than `asset-classes` is opened from one member of another
+        group, named in `openedFrom`.
+      responses:
+        '200':
+          description: Every market group.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MarketGroupSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /markets/{group}:
+    get:
+      tags: [Markets]
+      operationId: getMarketGroupReturns
+      summary: Calendar-year total returns for one market group
+      description: >
+        Returns the total return of each member of a group for each of the
+        last `years` complete calendar years and for the year to date. Each
+        member is represented by one long-lived ETF; its total return is the
+        ETF's, from end-of-day prices with dividends reinvested on the
+        ex-date and splits applied, so it trails the index by the fund's fee
+        and tracking error.
+
+
+        A calendar year runs from the group's last close of the prior year to
+        its last close of the year; the year to date runs from last year's
+        last close to `asOf`. A member without a close on both of a period's
+        dates has a null return for it: a fund that started trading during a
+        year has no return for that year. A null never means zero.
+
+
+        The figures change once a day, after pv-data loads the day's closes.
+        `Cache-Control` gives how long a response stays current.
+      parameters:
+        - name: group
+          in: path
+          required: true
+          description: The group's id, from `GET /markets`.
+          schema:
+            type: string
+            example: asset-classes
+        - name: years
+          in: query
+          required: false
+          description: Number of complete calendar years before the year to date.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+            default: 9
+      responses:
+        '200':
+          description: The group's members and their returns, period by period.
+          headers:
+            Cache-Control:
+              description: "`private, max-age=N`: seconds until the figures may change."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketGroupReturns'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -2873,6 +2963,163 @@ components:
           type: string
           nullable: true
           description: SEC class identifier.
+
+    MarketGroupSummary:
+      type: object
+      required: [id, name, openedFrom]
+      properties:
+        id:
+          type: string
+          example: us-sectors
+        name:
+          type: string
+          example: U.S. sectors
+        openedFrom:
+          type: object
+          nullable: true
+          description: The member that opens this group; null for the top-level group.
+          required: [group, member]
+          properties:
+            group:
+              type: string
+              example: asset-classes
+            member:
+              type: string
+              example: us-stocks
+
+    MarketMember:
+      type: object
+      required: [id, name, ticker, compositeFigi, opens]
+      properties:
+        id:
+          type: string
+          description: Unique within the group.
+          example: us-stocks
+        name:
+          type: string
+          example: U.S. stocks
+        ticker:
+          type: string
+          description: The ETF that represents the member.
+          example: VTI
+        compositeFigi:
+          type: string
+          example: BBG000HR9779
+        opens:
+          type: string
+          nullable: true
+          description: Id of the group this member opens, or null.
+          example: us-sectors
+
+    MarketMemberReturn:
+      type: object
+      required: [member, totalReturn]
+      properties:
+        member:
+          type: string
+          description: The member's id.
+          example: us-stocks
+        totalReturn:
+          type: number
+          format: double
+          nullable: true
+          description: >
+            Total return over the period as a fraction: 0.196 means 19.6%.
+            Null when the ETF has no close on the period's start or end date;
+            null never means zero.
+          example: 0.2381
+
+    MarketPeriod:
+      type: object
+      required: [label, kind, startDate, endDate, returns]
+      properties:
+        label:
+          type: string
+          description: The calendar year, or YTD.
+          example: "2024"
+        kind:
+          type: string
+          enum: [year, ytd]
+          x-enum-varnames: [MarketPeriodCalendarYear, MarketPeriodYearToDate]
+        startDate:
+          type: string
+          format: date
+          nullable: true
+          description: >
+            The close the period's returns start from: the group's last close
+            of the prior year. Null when the group has no close in the prior
+            year.
+        endDate:
+          type: string
+          format: date
+          nullable: true
+          description: >
+            The close the period's returns end at: the group's last close of
+            the year, which for the year to date is `asOf`. Null when the
+            group has no close in the year.
+        returns:
+          type: array
+          description: One entry per member, best return first, nulls last.
+          items:
+            $ref: '#/components/schemas/MarketMemberReturn'
+
+    TreasuryYieldObservation:
+      type: object
+      required: [date, value]
+      properties:
+        date:
+          type: string
+          format: date
+        value:
+          type: number
+          format: double
+          description: Yield as a fraction; 0.0484 means 4.84%.
+          example: 0.0484
+
+    TreasuryYield:
+      type: object
+      description: The 10-year Treasury constant-maturity yield (FRED series DGS10).
+      required: [latest, priorYearEnd, changeBps]
+      properties:
+        latest:
+          $ref: '#/components/schemas/TreasuryYieldObservation'
+        priorYearEnd:
+          $ref: '#/components/schemas/TreasuryYieldObservation'
+        changeBps:
+          type: integer
+          description: Change from `priorYearEnd` to `latest`, in basis points.
+          example: 66
+
+    MarketGroupReturns:
+      type: object
+      required: [id, name, asOf, members, periods]
+      properties:
+        id:
+          type: string
+          example: asset-classes
+        name:
+          type: string
+          example: Asset classes
+        asOf:
+          type: string
+          format: date
+          nullable: true
+          description: The most recent close used; null when the group has no closes.
+        members:
+          type: array
+          description: The group's members in display order.
+          items:
+            $ref: '#/components/schemas/MarketMember'
+        periods:
+          type: array
+          description: The complete calendar years, oldest first, then the year to date.
+          items:
+            $ref: '#/components/schemas/MarketPeriod'
+        treasury10Year:
+          $ref: '#/components/schemas/TreasuryYield'
+          description: >
+            Present only for `asset-classes`, and only when pv-data has a
+            DGS10 value both in the year to date and before it.
 
     AlertFrequency:
       type: string
