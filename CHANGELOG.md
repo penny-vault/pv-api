@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-17
+
 ### Added
 - `GET /markets/{group}` returns calendar-year and year-to-date total
   returns for asset classes, U.S. sectors, countries, bond types,
@@ -337,7 +339,8 @@ nothing from 0.1.0 carries forward; treat this as a new product.
 ### Added
 - Tests for postgresql schema and functions
 
-[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.8.0...HEAD
+[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.9.0...HEAD
+[3.9.0]: https://github.com/penny-vault/pv-api/compare/v3.8.0...v3.9.0
 [3.8.0]: https://github.com/penny-vault/pv-api/compare/v3.7.0...v3.8.0
 [3.7.0]: https://github.com/penny-vault/pv-api/compare/v3.6.1...v3.7.0
 [3.6.1]: https://github.com/penny-vault/pv-api/compare/v3.6.0...v3.6.1
