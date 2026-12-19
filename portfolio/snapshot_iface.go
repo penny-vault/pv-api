@@ -67,6 +67,9 @@ type SnapshotReader interface {
 	// TargetAllocation fills every field except RunId, NextTradeDate and the
 	// item names, which come from outside the snapshot.
 	TargetAllocation(ctx context.Context) (*openapi.TargetAllocationResponse, error)
+	// MonthEndPositions returns the positions of the last day of each month,
+	// oldest first; the last entry is the latest day. It is never empty.
+	MonthEndPositions(ctx context.Context) ([]DayPositions, error)
 	Close() error
 }
 

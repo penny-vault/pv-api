@@ -907,6 +907,82 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /portfolios/{slug}/style:
+    get:
+      tags: [Portfolios]
+      operationId: getPortfolioStyle
+      summary: Style box position of the portfolio and its holdings
+      description: |
+        Places the portfolio's latest holdings, and their centroid, on a style
+        box: value to growth horizontally, small to large vertically. Scores
+        come from the latest month-end pv-data has calculated; a security
+        without a score that month is listed as unscored.
+
+        The centroid is the average of the holdings' scores, each weighted by
+        portfolio weight times coverage, for style and size separately. Cash,
+        bonds and other unscored holdings do not move it. Short positions are
+        listed but left out of it. Responds 404 when the snapshot has no daily
+        positions.
+      parameters:
+        - $ref: '#/components/parameters/PortfolioSlug'
+      responses:
+        '200':
+          description: The centroid and the position of each holding
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioStyleResponse'
+        '202':
+          $ref: '#/components/responses/Recalculating'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured, or it does not publish analytics yet.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /portfolios/{slug}/style/history:
+    get:
+      tags: [Portfolios]
+      operationId: getPortfolioStyleHistory
+      summary: Monthly style box position of the portfolio
+      description: |
+        Returns the portfolio's centroid, as `/portfolios/{slug}/style`
+        defines it, at each month-end, from the holdings and the scores of
+        that month. Months pv-data has no scores for are omitted, as is the
+        month in progress. A month in which no holding was scored is included
+        with null scores. Responds 404 when the snapshot has no daily
+        positions.
+      parameters:
+        - $ref: '#/components/parameters/PortfolioSlug'
+      responses:
+        '200':
+          description: Monthly centroids
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioStyleHistoryResponse'
+        '202':
+          $ref: '#/components/responses/Recalculating'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured, or it does not publish analytics yet.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /portfolios/{slug}/prediction:
     get:
       tags: [Portfolios]
@@ -1459,6 +1535,59 @@ paths:
           $ref: '#/components/responses/ServerError'
         '501':
           description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /security/{compositeFigi}/analytics:
+    get:
+      tags: [Securities]
+      operationId: getSecurityAnalytics
+      summary: Calculated analytics of one security
+      description: >
+        Returns the month-end history of every analytic pv-data calculates for
+        the security, such as `style-score`, `size-score`, `value-score` and
+        `growth-score`. New analytics appear here without a change to the API.
+        A security without analytics gets an empty list, not a 404.
+      parameters:
+        - $ref: '#/components/parameters/FundFeesCompositeFigi'
+        - name: series
+          in: query
+          required: false
+          description: Comma-separated series names to return. Defaults to all. Names with no data are left out.
+          schema:
+            type: string
+            example: style-score,size-score
+        - name: from
+          in: query
+          required: false
+          description: Inclusive lower bound on the date (YYYY-MM-DD).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Inclusive upper bound on the date (YYYY-MM-DD).
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The security's analytics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAnalyticsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured, or it does not publish analytics yet.
           content:
             application/problem+json:
               schema:
@@ -2503,6 +2632,156 @@ components:
           type: number
           format: double
           description: Split-adjusted return with distributions reinvested, as a fraction (0.0123 is 1.23%).
+
+    StyleLabel:
+      type: string
+      enum: [value, blend, growth]
+      x-enum-varnames: [StyleValue, StyleBlend, StyleGrowth]
+      description: A stock is value below a styleScore of 100 and growth above 200; a fund or portfolio is value below 125 and growth above 175.
+
+    SizeLabel:
+      type: string
+      enum: [small, mid, large]
+      x-enum-varnames: [SizeSmall, SizeMid, SizeLarge]
+      description: Small below a sizeScore of 100, large above 200, mid between them.
+
+    StyleBoxPosition:
+      type: object
+      required: [styleScore, sizeScore, style, size, styleCoverage, sizeCoverage]
+      properties:
+        styleScore:
+          type: number
+          format: double
+          nullable: true
+          description: Value to growth; 150 is the middle and lower is more value. Null when nothing is scored.
+        sizeScore:
+          type: number
+          format: double
+          nullable: true
+          description: Small to large; 100 is the small/mid boundary and 200 the mid/large one. Null when nothing is scored.
+        style:
+          nullable: true
+          description: Null when styleScore is.
+          allOf:
+            - $ref: '#/components/schemas/StyleLabel'
+        size:
+          nullable: true
+          description: Null when sizeScore is.
+          allOf:
+            - $ref: '#/components/schemas/SizeLabel'
+        styleCoverage:
+          type: number
+          format: double
+          description: Share of the security or portfolio that styleScore is based on, as a fraction. Can exceed 1 with leverage.
+        sizeCoverage:
+          type: number
+          format: double
+          description: Share of the security or portfolio that sizeScore is based on, as a fraction. Can exceed 1 with leverage.
+
+    PortfolioStyleResponse:
+      type: object
+      required: [portfolioSlug, holdingsDate, scoresDate, centroid, securities]
+      properties:
+        portfolioSlug:
+          type: string
+        holdingsDate:
+          type: string
+          format: date
+        scoresDate:
+          type: string
+          format: date
+          nullable: true
+          description: Month-end the scores are from. Null when pv-data has calculated none.
+        centroid:
+          $ref: '#/components/schemas/StyleBoxPosition'
+        securities:
+          type: array
+          description: Every holding, `$CASH` included, by weight descending.
+          items:
+            $ref: '#/components/schemas/SecurityStyle'
+
+    SecurityStyle:
+      allOf:
+        - type: object
+          required: [ticker, figi, name, weight]
+          properties:
+            ticker:
+              type: string
+            figi:
+              type: string
+              nullable: true
+            name:
+              type: string
+              nullable: true
+              description: Null when it is not known.
+            weight:
+              type: number
+              format: double
+              description: Fraction of the portfolio's value. Negative for a short position.
+        - $ref: '#/components/schemas/StyleBoxPosition'
+
+    PortfolioStyleHistoryResponse:
+      type: object
+      required: [portfolioSlug, points]
+      properties:
+        portfolioSlug:
+          type: string
+        points:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: '#/components/schemas/StyleHistoryPoint'
+
+    StyleHistoryPoint:
+      allOf:
+        - type: object
+          required: [date]
+          properties:
+            date:
+              type: string
+              format: date
+              description: Month-end the scores are from.
+        - $ref: '#/components/schemas/StyleBoxPosition'
+
+    SecurityAnalyticsResponse:
+      type: object
+      required: [compositeFigi, series]
+      properties:
+        compositeFigi:
+          type: string
+        series:
+          type: array
+          description: Ordered by name.
+          items:
+            $ref: '#/components/schemas/AnalyticSeries'
+
+    AnalyticSeries:
+      type: object
+      required: [name, points]
+      properties:
+        name:
+          type: string
+          example: style-score
+        points:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: '#/components/schemas/AnalyticPoint'
+
+    AnalyticPoint:
+      type: object
+      required: [date, value, coverage]
+      properties:
+        date:
+          type: string
+          format: date
+        value:
+          type: number
+          format: double
+        coverage:
+          type: number
+          format: double
+          description: Share of the security the value is based on, as a fraction; 1 for a stock. Can exceed 1 for a leveraged fund.
 
     HoldingsImpactItem:
       type: object

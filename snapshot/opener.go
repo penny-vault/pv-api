@@ -75,6 +75,11 @@ func (a readerAdapter) Securities(ctx context.Context, slug string) (*openapi.Po
 	return resp, translateFilterError(err)
 }
 
+func (a readerAdapter) MonthEndPositions(ctx context.Context) ([]portfolio.DayPositions, error) {
+	months, err := a.Reader.MonthEndPositions(ctx)
+	return months, translateFilterError(err)
+}
+
 func (a readerAdapter) Performance(ctx context.Context, slug string, from, to *time.Time, securities []string) (*openapi.PortfolioPerformance, error) {
 	resp, err := a.Reader.Performance(ctx, slug, from, to, securities)
 	return resp, translateFilterError(err)

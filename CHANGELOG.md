@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /portfolios/{slug}/style` places a portfolio and each of its holdings
+  on a value-growth and small-large style box, and
+  `GET /portfolios/{slug}/style/history` returns its position every month.
+- `GET /security/{compositeFigi}/analytics` returns the month-end history of
+  a security's calculated scores, such as its style and size.
+
 ## [3.10.0] - 2026-12-18
 
 ### Added

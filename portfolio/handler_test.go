@@ -761,9 +761,16 @@ type fakeSnapshotReader struct {
 	drawdownsFn      func(ctx context.Context, securities []string, measure openapi.DrawdownMeasure) ([]openapi.Drawdown, error)
 	performanceFn    func(ctx context.Context, slug string, from, to *time.Time, securities []string) (*openapi.PortfolioPerformance, error)
 	securitiesFn     func(ctx context.Context, slug string) (*openapi.PortfolioSecuritiesResponse, error)
+	monthEnds        []portfolio.DayPositions
 }
 
 func (f *fakeSnapshotReader) Close() error { return nil }
+func (f *fakeSnapshotReader) MonthEndPositions(_ context.Context) ([]portfolio.DayPositions, error) {
+	if len(f.monthEnds) == 0 {
+		return nil, portfolio.ErrSnapshotNotFound
+	}
+	return f.monthEnds, nil
+}
 func (f *fakeSnapshotReader) Summary(_ context.Context) (*openapi.PortfolioSummary, error) {
 	return f.summary, nil
 }
