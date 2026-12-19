@@ -65,6 +65,9 @@ type Handler struct {
 	// optional.
 	securityPrices SecurityPriceReader
 
+	// styleScores loads the scores a style box is drawn from; optional.
+	styleScores StyleScoreReader
+
 	ephemeralBuilder strategy.BuilderFunc
 	urlValidator     strategy.URLValidatorFunc
 	ephemeralOpts    strategy.EphemeralOptions
@@ -678,6 +681,9 @@ func (h *Handler) readPortfolioSnapshot(c fiber.Ctx, fn func(Portfolio, Snapshot
 	out, err := fn(p, reader)
 	if errors.Is(err, errNotFoundSentinel) {
 		return writeProblem(c, fiber.StatusNotFound, "Not Found", "not found")
+	}
+	if errors.Is(err, ErrAnalyticsUnavailable) {
+		return writeProblem(c, fiber.StatusNotImplemented, "Not Implemented", ErrAnalyticsUnavailable.Error())
 	}
 	var unknownSecurities *UnknownSecuritiesError
 	if errors.As(err, &unknownSecurities) {
