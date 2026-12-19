@@ -41,10 +41,17 @@ func (h *Handler) WithSnapshotsDir(dir string) *Handler {
 	return h
 }
 
-// WithSecurityNames wires the lookup that names target-allocation items.
-// Without it every item name is null.
+// WithSecurityNames wires the lookup that names target-allocation items and
+// the securities in security returns. Without it every name is null.
 func (h *Handler) WithSecurityNames(namer SecurityNamer) *Handler {
 	h.securityNames = namer
+	return h
+}
+
+// WithSecurityPrices wires the prices security returns are computed from.
+// Without it the endpoint responds 501.
+func (h *Handler) WithSecurityPrices(reader SecurityPriceReader) *Handler {
+	h.securityPrices = reader
 	return h
 }
 

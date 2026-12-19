@@ -105,6 +105,22 @@ func NextTradingDay(t time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// LastTradingDayOfMonth returns midnight (New York) of the last trading day of
+// the given month. Like time.Date, it normalizes an out-of-range month.
+func LastTradingDayOfMonth(year int, month time.Month) (time.Time, bool) {
+	if !Ready() {
+		return time.Time{}, false
+	}
+	day := time.Date(year, month+1, 0, 0, 0, 0, 0, NewYork)
+	for range maxCalendarProbe {
+		if market.IsMarketDay(day.Add(12 * time.Hour)) {
+			return day, true
+		}
+		day = day.AddDate(0, 0, -1)
+	}
+	return time.Time{}, false
+}
+
 // strategySchedule returns the parsed tradecron for spec, or nil when spec is
 // empty or does not parse.
 func strategySchedule(spec string) *tradecron.TradeCron {

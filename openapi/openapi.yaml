@@ -862,6 +862,51 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /portfolios/{slug}/securities/returns:
+    get:
+      tags: [Portfolios]
+      operationId: getPortfolioSecurityReturns
+      summary: Monthly total returns of the securities the portfolio has held
+      description: |
+        Returns each security's monthly total returns over the portfolio's
+        whole history, whether or not the security was held in a month, so
+        that a client can correlate them. Securities are ranked as
+        `/portfolios/{slug}/securities` ranks them; `$CASH` is left out.
+
+        Months run from the portfolio's first full calendar month through the
+        last month completed in its snapshot; the month in progress is left
+        out. A month's return is measured between the closes on the last U.S.
+        trading day of the prior month and of the month itself. A month
+        missing either close is omitted, never reported as zero, so a security
+        that started trading later begins with its first full month. Responds
+        404 when the snapshot has no daily positions.
+      parameters:
+        - $ref: '#/components/parameters/PortfolioSlug'
+        - name: top
+          in: query
+          required: false
+          description: Maximum number of securities to include. Numbers outside [1, 50] are clamped silently.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 12
+      responses:
+        '200':
+          description: Monthly total returns by security
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioSecurityReturnsResponse'
+        '202':
+          $ref: '#/components/responses/Recalculating'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
   /portfolios/{slug}/prediction:
     get:
       tags: [Portfolios]
@@ -2405,6 +2450,59 @@ components:
         lastHeld:
           type: string
           format: date
+
+    PortfolioSecurityReturnsResponse:
+      type: object
+      required: [portfolioSlug, asOf, totalSecurities, securities]
+      properties:
+        portfolioSlug:
+          type: string
+        asOf:
+          type: string
+          format: date
+          nullable: true
+          description: Last calendar day of the latest month covered. Null when the portfolio has no completed month yet.
+        totalSecurities:
+          type: integer
+          description: How many securities the portfolio has held, excluding $CASH. Larger than the length of `securities` when `top` left some out.
+        securities:
+          type: array
+          description: In ranked order.
+          items:
+            $ref: '#/components/schemas/SecurityMonthlyReturns'
+
+    SecurityMonthlyReturns:
+      type: object
+      required: [id, ticker, name, returns]
+      properties:
+        id:
+          type: string
+          description: Composite FIGI, the same id `/portfolios/{slug}/securities` returns.
+        ticker:
+          type: string
+        name:
+          type: string
+          nullable: true
+          description: Null when it is not known.
+        returns:
+          type: array
+          description: Oldest first. Empty when the security has no price history.
+          items:
+            $ref: '#/components/schemas/MonthlyReturn'
+
+    MonthlyReturn:
+      type: object
+      required: [month, totalReturn]
+      properties:
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          example: 2010-02
+          description: Calendar month as YYYY-MM.
+        totalReturn:
+          type: number
+          format: double
+          description: Split-adjusted return with distributions reinvested, as a fraction (0.0123 is 1.23%).
 
     HoldingsImpactItem:
       type: object

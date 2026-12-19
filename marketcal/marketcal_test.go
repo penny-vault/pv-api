@@ -51,6 +51,27 @@ var _ = Describe("marketcal", func() {
 		})
 	})
 
+	Describe("LastTradingDayOfMonth", func() {
+		BeforeEach(func() {
+			tradecron.SetMarketHolidays([]tradecron.MarketHoliday{
+				{Date: time.Date(2024, 3, 29, 0, 0, 0, 0, time.UTC)}, // Good Friday
+			})
+		})
+
+		DescribeTable("finds the month's last session",
+			func(year int, month time.Month, expected string) {
+				day, ok := marketcal.LastTradingDayOfMonth(year, month)
+				Expect(ok).To(BeTrue())
+				Expect(day.Format("2006-01-02")).To(Equal(expected))
+			},
+			Entry("a weekday month-end", 2024, time.April, "2024-04-30"),
+			Entry("a weekend month-end", 2024, time.June, "2024-06-28"),
+			Entry("a weekend month-end after a holiday", 2024, time.March, "2024-03-28"),
+			Entry("December", 2024, time.December, "2024-12-31"),
+			Entry("the month before January", 2025, time.January-1, "2024-12-31"),
+		)
+	})
+
 	Describe("NextStrategyTrade", func() {
 		It("returns the market close on the last trading day of the month for @monthend", func() {
 			now := time.Date(2025, 4, 22, 12, 0, 0, 0, marketcal.NewYork)

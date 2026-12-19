@@ -61,6 +61,10 @@ type Handler struct {
 	// securityNames resolves FIGIs to names; optional.
 	securityNames SecurityNamer
 
+	// securityPrices loads the prices security returns are computed from;
+	// optional.
+	securityPrices SecurityPriceReader
+
 	ephemeralBuilder strategy.BuilderFunc
 	urlValidator     strategy.URLValidatorFunc
 	ephemeralOpts    strategy.EphemeralOptions
@@ -959,23 +963,13 @@ func (h *Handler) snapshotRunID(ctx context.Context, p Portfolio) (uuid.UUID, er
 // fillSecurityNames sets each item's name from the security namer. Names are
 // best-effort: a missing namer or a lookup failure leaves them null.
 func (h *Handler) fillSecurityNames(ctx context.Context, items []openapi.TargetAllocationItem) {
-	if h.securityNames == nil {
-		return
-	}
 	figis := make([]string, 0, len(items))
 	for _, item := range items {
 		if item.Figi != nil {
 			figis = append(figis, *item.Figi)
 		}
 	}
-	if len(figis) == 0 {
-		return
-	}
-	names, err := h.securityNames.SecurityNames(ctx, figis)
-	if err != nil {
-		log.Warn().Err(err).Msg("target allocation: security name lookup failed")
-		return
-	}
+	names := h.lookupSecurityNames(ctx, figis)
 	for i := range items {
 		if items[i].Figi == nil {
 			continue
