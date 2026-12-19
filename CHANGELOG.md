@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /portfolios/{slug}/securities/returns` returns monthly total returns,
+  over the portfolio's whole history, for the securities it has held.
+
 ## [3.9.0] - 2026-12-17
 
 ### Added

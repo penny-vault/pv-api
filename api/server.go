@@ -58,7 +58,7 @@ type Config struct {
 	Auth              AuthConfig
 	Registry          RegistryConfig
 	Pool              *pgxpool.Pool        // optional: if set, real handlers mount; otherwise stubs
-	PVDataPool        *pgxpool.Pool        // optional: pv-data database; if nil, /security, /security/fees and /markets/{group} return 501
+	PVDataPool        *pgxpool.Pool        // optional: pv-data database; if nil, /security, /security/fees, /markets/{group} and /portfolios/{slug}/securities/returns return 501
 	Dispatcher        portfolio.Dispatcher // optional: if nil, /runs POST returns 501
 	SnapshotOpener    portfolio.SnapshotOpener
 	SnapshotsDir      string // optional: enables snapshot dir cleanup on portfolio delete
@@ -165,6 +165,7 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 		}
 		if conf.PVDataPool != nil {
 			portfolioHandler.WithSecurityNames(PVDataSecurities{Pool: conf.PVDataPool})
+			portfolioHandler.WithSecurityPrices(PVDataMarkets{Pool: conf.PVDataPool})
 		}
 		RegisterPortfolioRoutesWith(protected, portfolioHandler)
 		pushStore := push.NewPoolStore(conf.Pool)

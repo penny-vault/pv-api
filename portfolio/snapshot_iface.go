@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/penny-vault/pv-api/eod"
 	"github.com/penny-vault/pv-api/openapi"
 )
 
@@ -73,6 +74,13 @@ type SnapshotReader interface {
 // not know are absent from the result.
 type SecurityNamer interface {
 	SecurityNames(ctx context.Context, figis []string) (map[string]string, error)
+}
+
+// SecurityPriceReader loads end-of-day prices for many securities at once.
+type SecurityPriceReader interface {
+	// DailyCloses returns, for each FIGI with rows, every row dated on or
+	// after from, oldest first.
+	DailyCloses(ctx context.Context, figis []string, from time.Time) (map[string][]eod.DailyClose, error)
 }
 
 // SnapshotTxFilter mirrors snapshot.TransactionFilter for the portfolio

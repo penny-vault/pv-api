@@ -28,6 +28,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/penny-vault/pv-api/api"
+	"github.com/penny-vault/pv-api/eod"
 	"github.com/penny-vault/pv-api/marketcal"
 	"github.com/penny-vault/pv-api/openapi"
 )
@@ -43,14 +44,14 @@ type indicatorCall struct {
 }
 
 type fakeMarketDataReader struct {
-	closes         map[string][]api.DailyClose
+	closes         map[string][]eod.DailyClose
 	observations   []api.IndicatorObservation
 	err            error
 	closesCalls    []dailyClosesCall
 	indicatorCalls []indicatorCall
 }
 
-func (f *fakeMarketDataReader) DailyCloses(_ context.Context, figis []string, from time.Time) (map[string][]api.DailyClose, error) {
+func (f *fakeMarketDataReader) DailyCloses(_ context.Context, figis []string, from time.Time) (map[string][]eod.DailyClose, error) {
 	f.closesCalls = append(f.closesCalls, dailyClosesCall{figis: figis, from: from})
 	return f.closes, f.err
 }
@@ -67,8 +68,8 @@ func marketDate(value string) time.Time {
 }
 
 // plainClose is a close without a dividend or split.
-func plainClose(date string, price float64) api.DailyClose {
-	return api.DailyClose{Date: marketDate(date), Close: price, SplitFactor: 1}
+func plainClose(date string, price float64) eod.DailyClose {
+	return eod.DailyClose{Date: marketDate(date), Close: price, SplitFactor: 1}
 }
 
 const (
@@ -100,8 +101,8 @@ var testMarketGroups = []api.MarketGroup{
 
 // testMarketCloses covers 2023 through a 2026 year to date ending Tuesday
 // 2026-03-10. Nobody has a close in 2024.
-func testMarketCloses() map[string][]api.DailyClose {
-	return map[string][]api.DailyClose{
+func testMarketCloses() map[string][]eod.DailyClose {
+	return map[string][]eod.DailyClose{
 		// 2023: a 2-for-1 split with a $1 dividend on the same ex-date
 		// grows 2 * (50 + 1) / 100 = 1.02, then 51 / 50 = 1.02 to year end.
 		stocksFigi: {

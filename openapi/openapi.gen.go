@@ -1091,6 +1091,15 @@ type MetricFormat string
 // Other metrics carry pvbt's documented units.
 type MetricGroup map[string][]*float64
 
+// MonthlyReturn defines model for MonthlyReturn.
+type MonthlyReturn struct {
+	// Month Calendar month as YYYY-MM.
+	Month string `json:"month"`
+
+	// TotalReturn Split-adjusted return with distributions reinvested, as a fraction (0.0123 is 1.23%).
+	TotalReturn float64 `json:"totalReturn"`
+}
+
 // NotificationPreferences defines model for NotificationPreferences.
 type NotificationPreferences struct {
 	// AllocationChanged Notify when a scheduled run produces a new allocation.
@@ -1419,6 +1428,19 @@ type PortfolioSecurity struct {
 	Ticker   string             `json:"ticker"`
 }
 
+// PortfolioSecurityReturnsResponse defines model for PortfolioSecurityReturnsResponse.
+type PortfolioSecurityReturnsResponse struct {
+	// AsOf Last calendar day of the latest month covered. Null when the portfolio has no completed month yet.
+	AsOf          *openapi_types.Date `json:"asOf"`
+	PortfolioSlug string              `json:"portfolioSlug"`
+
+	// Securities In ranked order.
+	Securities []SecurityMonthlyReturns `json:"securities"`
+
+	// TotalSecurities How many securities the portfolio has held, excluding $CASH. Larger than the length of `securities` when `top` left some out.
+	TotalSecurities int `json:"totalSecurities"`
+}
+
 // PortfolioStatistic defines model for PortfolioStatistic.
 type PortfolioStatistic struct {
 	// Format How the value should be rendered. Percent values are decimal (0.1147 = 11.47%).
@@ -1631,6 +1653,19 @@ type Security struct {
 	// Name Empty when the security has no recorded name.
 	Name   string `json:"name"`
 	Ticker string `json:"ticker"`
+}
+
+// SecurityMonthlyReturns defines model for SecurityMonthlyReturns.
+type SecurityMonthlyReturns struct {
+	// Id Composite FIGI, the same id `/portfolios/{slug}/securities` returns.
+	Id string `json:"id"`
+
+	// Name Null when it is not known.
+	Name *string `json:"name"`
+
+	// Returns Oldest first. Empty when the security has no price history.
+	Returns []MonthlyReturn `json:"returns"`
+	Ticker  string          `json:"ticker"`
 }
 
 // Strategy defines model for Strategy.
@@ -1908,6 +1943,12 @@ type GetPortfolioPerformanceParams struct {
 
 	// Securities Comma-separated security ids (composite FIGI, or "$CASH") from `/portfolios/{slug}/securities`. On `/performance`, adds selectedValue (starting value plus the selected securities' cumulative profit) and selectedMarketValue (their market value) to each point. Duplicate ids are ignored; an id the portfolio never held responds 422. Omitted or empty means unfiltered.
 	Securities *SecuritiesFilter `form:"securities,omitempty" json:"securities,omitempty"`
+}
+
+// GetPortfolioSecurityReturnsParams defines parameters for GetPortfolioSecurityReturns.
+type GetPortfolioSecurityReturnsParams struct {
+	// Top Maximum number of securities to include. Numbers outside [1, 50] are clamped silently.
+	Top *int `form:"top,omitempty" json:"top,omitempty"`
 }
 
 // GetPortfolioTransactionsParams defines parameters for GetPortfolioTransactions.

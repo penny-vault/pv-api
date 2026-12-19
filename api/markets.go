@@ -31,6 +31,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/penny-vault/pv-api/eod"
 	"github.com/penny-vault/pv-api/marketcal"
 	"github.com/penny-vault/pv-api/openapi"
 )
@@ -58,14 +59,6 @@ const (
 	marketCalendarProbe = 15
 )
 
-// DailyClose is one end-of-day row for a security.
-type DailyClose struct {
-	Date        time.Time
-	Close       float64
-	Dividend    float64
-	SplitFactor float64
-}
-
 // IndicatorObservation is one value of an economic indicator series.
 type IndicatorObservation struct {
 	Date  time.Time
@@ -76,7 +69,7 @@ type IndicatorObservation struct {
 type MarketDataReader interface {
 	// DailyCloses returns, for each FIGI with rows, every row dated on or
 	// after from, oldest first.
-	DailyCloses(ctx context.Context, figis []string, from time.Time) (map[string][]DailyClose, error)
+	DailyCloses(ctx context.Context, figis []string, from time.Time) (map[string][]eod.DailyClose, error)
 	// IndicatorSeries returns every observation of series dated on or after
 	// from, oldest first.
 	IndicatorSeries(ctx context.Context, series string, from time.Time) ([]IndicatorObservation, error)
@@ -103,17 +96,17 @@ SELECT event_date, value::numeric::float8
  ORDER BY event_date`
 
 // DailyCloses implements MarketDataReader.
-func (m PVDataMarkets) DailyCloses(ctx context.Context, figis []string, from time.Time) (map[string][]DailyClose, error) {
+func (m PVDataMarkets) DailyCloses(ctx context.Context, figis []string, from time.Time) (map[string][]eod.DailyClose, error) {
 	rows, err := m.Pool.Query(ctx, marketDailyClosesSQL, figis, from)
 	if err != nil {
 		return nil, fmt.Errorf("market daily closes: %w", err)
 	}
 	defer rows.Close()
-	closesByFigi := make(map[string][]DailyClose, len(figis))
+	closesByFigi := make(map[string][]eod.DailyClose, len(figis))
 	for rows.Next() {
 		var (
 			figi       string
-			dailyClose DailyClose
+			dailyClose eod.DailyClose
 		)
 		if err := rows.Scan(&figi, &dailyClose.Date, &dailyClose.Close, &dailyClose.Dividend, &dailyClose.SplitFactor); err != nil {
 			return nil, fmt.Errorf("market daily closes scan: %w", err)
@@ -313,7 +306,7 @@ func loadMarketReturns(ctx context.Context, reader MarketDataReader, group Marke
 // close in the period: "the group's last close" is the latest date any
 // member has a row, so no trading calendar is needed. A member's return is
 // null unless it has a close on both of those dates.
-func computeMarketReturns(group MarketGroup, closesByFigi map[string][]DailyClose, currentYear, years int) openapi.MarketGroupReturns {
+func computeMarketReturns(group MarketGroup, closesByFigi map[string][]eod.DailyClose, currentYear, years int) openapi.MarketGroupReturns {
 	prices := indexGroupCloses(group, closesByFigi, currentYear)
 	returns := openapi.MarketGroupReturns{
 		Id:      group.ID,
@@ -349,7 +342,7 @@ func apiMarketMembers(group MarketGroup) []openapi.MarketMember {
 
 // groupCloses is a group's daily closes with the lookups periods need.
 type groupCloses struct {
-	closesByFigi map[string][]DailyClose
+	closesByFigi map[string][]eod.DailyClose
 	// rowIndexByDate maps each member's FIGI to its row index by date.
 	rowIndexByDate map[string]map[time.Time]int
 	// lastCloseOfYear is each year's latest close date across the group.
@@ -358,7 +351,7 @@ type groupCloses struct {
 
 // indexGroupCloses indexes the group's closes, ignoring rows after
 // currentYear.
-func indexGroupCloses(group MarketGroup, closesByFigi map[string][]DailyClose, currentYear int) groupCloses {
+func indexGroupCloses(group MarketGroup, closesByFigi map[string][]eod.DailyClose, currentYear int) groupCloses {
 	prices := groupCloses{
 		closesByFigi:    closesByFigi,
 		rowIndexByDate:  make(map[string]map[time.Time]int, len(group.Members)),
@@ -415,38 +408,13 @@ func (prices groupCloses) period(group MarketGroup, year int, yearToDate bool) o
 	for _, member := range group.Members {
 		memberReturn := openapi.MarketMemberReturn{Member: member.ID}
 		if hasStart && hasEnd {
-			memberReturn.TotalReturn = memberTotalReturn(
+			memberReturn.TotalReturn = eod.TotalReturn(
 				prices.closesByFigi[member.CompositeFigi], prices.rowIndexByDate[member.CompositeFigi], startDate, endDate)
 		}
 		period.Returns = append(period.Returns, memberReturn)
 	}
 	rankMarketReturns(period.Returns)
 	return period
-}
-
-// memberTotalReturn compounds a member's daily growth from its close on
-// startDate to its close on endDate. Each day grows by
-// splitFactor * (close + dividend) / previous close: the dividend is
-// reinvested at the ex-date's close and, like pvbt's simulated broker, is
-// per post-split share. It is nil when either close is missing or a close
-// is not positive.
-func memberTotalReturn(closes []DailyClose, indexByDate map[time.Time]int, startDate, endDate time.Time) *float64 {
-	startIndex, hasStart := indexByDate[startDate]
-	endIndex, hasEnd := indexByDate[endDate]
-	if !hasStart || !hasEnd {
-		return nil
-	}
-	growth := 1.0
-	for index := startIndex + 1; index <= endIndex; index++ {
-		previousClose := closes[index-1].Close
-		if previousClose <= 0 || closes[index].Close <= 0 {
-			return nil
-		}
-		day := closes[index]
-		growth *= day.SplitFactor * (day.Close + day.Dividend) / previousClose
-	}
-	totalReturn := growth - 1
-	return &totalReturn
 }
 
 // rankMarketReturns orders returns best first with nulls last; ties keep
