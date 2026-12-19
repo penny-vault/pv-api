@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-18
+
 ### Added
 - `GET /portfolios/{slug}/securities/returns` returns monthly total returns,
   over the portfolio's whole history, for the securities it has held.
@@ -343,7 +345,8 @@ nothing from 0.1.0 carries forward; treat this as a new product.
 ### Added
 - Tests for postgresql schema and functions
 
-[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.9.0...HEAD
+[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.10.0...HEAD
+[3.10.0]: https://github.com/penny-vault/pv-api/compare/v3.9.0...v3.10.0
 [3.9.0]: https://github.com/penny-vault/pv-api/compare/v3.8.0...v3.9.0
 [3.8.0]: https://github.com/penny-vault/pv-api/compare/v3.7.0...v3.8.0
 [3.7.0]: https://github.com/penny-vault/pv-api/compare/v3.6.1...v3.7.0
