@@ -923,8 +923,27 @@ paths:
         bonds and other unscored holdings do not move it. Short positions are
         listed but left out of it. Responds 404 when the snapshot has no daily
         positions.
+
+        With `expand`, each ETF and mutual fund is replaced by what it holds,
+        from its latest report on or before `scoresDate`, and funds held by
+        funds are opened too. A security held more than once, directly or
+        through funds, is listed once. Opening funds does not change the
+        centroid or the ellipse. Short positions in funds are not opened, nor
+        are funds without a report in the 270 days before `scoresDate`.
       parameters:
         - $ref: '#/components/parameters/PortfolioSlug'
+        - $ref: '#/components/parameters/ExpandFunds'
+        - name: top
+          in: query
+          required: false
+          description: >
+            Maximum number of securities to list, by weight; `$CASH` is then
+            left out. Numbers outside [1, 50] are clamped silently. Without
+            it every holding is listed, or the top 50 with `expand`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
       responses:
         '200':
           description: The centroid and the position of each holding
@@ -938,6 +957,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '500':
           $ref: '#/components/responses/ServerError'
         '501':
@@ -1409,6 +1430,42 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /style:
+    post:
+      tags: [Securities]
+      operationId: getStyle
+      summary: Style box position of any list of securities
+      description: |
+        Calculates what `/portfolios/{slug}/style` returns for the securities
+        in the request, as if they were a portfolio. Nothing is stored.
+        Weights are scaled to add up to 1. A security pv-data does not know is
+        listed as unscored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StyleRequest'
+      responses:
+        '200':
+          description: The centroid and the position of each security
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StyleResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured, or it does not publish analytics yet.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /security/fees:
     post:
       tags: [Securities]
@@ -1550,8 +1607,26 @@ paths:
         the security, such as `style-score`, `size-score`, `value-score` and
         `growth-score`. New analytics appear here without a change to the API.
         A security without analytics gets an empty list, not a 404.
+
+
+        An ETF or mutual fund also gets the ellipse of its holdings' style and
+        size scores on `scoresDate`, the latest scored month-end on or before
+        `to`. With `expand`, it lists its largest holdings too, each with its
+        own history. Both come from the fund's latest report on or before
+        `scoresDate`, whatever it held in earlier months, and both open funds
+        held by the fund.
       parameters:
         - $ref: '#/components/parameters/FundFeesCompositeFigi'
+        - $ref: '#/components/parameters/ExpandFunds'
+        - name: top
+          in: query
+          required: false
+          description: Maximum number of holdings to list with `expand`, by weight. Numbers outside [1, 50] are clamped silently.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
         - name: series
           in: query
           required: false
@@ -1698,6 +1773,14 @@ components:
       schema:
         type: string
         pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    ExpandFunds:
+      name: expand
+      in: query
+      required: false
+      description: Break ETFs and mutual funds out into what they hold.
+      schema:
+        type: boolean
+        default: false
     FundFeesCompositeFigi:
       name: compositeFigi
       in: path
@@ -2678,15 +2761,47 @@ components:
           format: double
           description: Share of the security or portfolio that sizeScore is based on, as a fraction. Can exceed 1 with leverage.
 
-    PortfolioStyleResponse:
+    StyleEllipse:
       type: object
-      required: [portfolioSlug, holdingsDate, scoresDate, centroid, securities]
+      description: >
+        The smallest ellipse of its shape, centered on the centroid, that
+        holds at least 75% of the scored weight, like Morningstar's Ownership
+        Zone. Its shape follows the weighted spread of the scores. Funds are
+        always opened to calculate it. Lengths are in score units, on the same
+        scale for style and size. Its points, for t from 0 to 360 degrees, are
+        style = centerStyle + semiMajorAxis cos(t) cos(angle) - semiMinorAxis sin(t) sin(angle) and
+        size = centerSize + semiMajorAxis cos(t) sin(angle) + semiMinorAxis sin(t) cos(angle).
+      required: [centerStyle, centerSize, semiMajorAxis, semiMinorAxis, angle, containment]
       properties:
-        portfolioSlug:
-          type: string
-        holdingsDate:
-          type: string
-          format: date
+        centerStyle:
+          type: number
+          format: double
+          description: The centroid's styleScore.
+        centerSize:
+          type: number
+          format: double
+          description: The centroid's sizeScore.
+        semiMajorAxis:
+          type: number
+          format: double
+          description: Half the length of the ellipse.
+        semiMinorAxis:
+          type: number
+          format: double
+          description: Half the width of the ellipse.
+        angle:
+          type: number
+          format: double
+          description: Degrees from the style axis to the major axis, counterclockwise with growth to the right and large at the top; above -90 and at most 90.
+        containment:
+          type: number
+          format: double
+          description: Share of the scored weight inside the ellipse, as a fraction. Above 0.75 when a large holding is on its edge.
+
+    StyleResponse:
+      type: object
+      required: [scoresDate, centroid, ellipse, securities]
+      properties:
         scoresDate:
           type: string
           format: date
@@ -2694,11 +2809,67 @@ components:
           description: Month-end the scores are from. Null when pv-data has calculated none.
         centroid:
           $ref: '#/components/schemas/StyleBoxPosition'
+        ellipse:
+          nullable: true
+          description: Null when the scored holdings are too few, or too much alike, to form an ellipse.
+          allOf:
+            - $ref: '#/components/schemas/StyleEllipse'
         securities:
           type: array
-          description: Every holding, `$CASH` included, by weight descending.
+          description: By weight descending.
           items:
             $ref: '#/components/schemas/SecurityStyle'
+
+    PortfolioStyleResponse:
+      allOf:
+        - type: object
+          required: [portfolioSlug, holdingsDate]
+          properties:
+            portfolioSlug:
+              type: string
+            holdingsDate:
+              type: string
+              format: date
+        - $ref: '#/components/schemas/StyleResponse'
+
+    StyleRequest:
+      type: object
+      required: [securities]
+      properties:
+        securities:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/StyleRequestSecurity'
+        expand:
+          type: boolean
+          default: false
+          description: Break ETFs and mutual funds out into what they hold.
+        top:
+          type: integer
+          description: >
+            Maximum number of securities to list, by weight; `$CASH` is then
+            left out. Numbers outside [1, 50] are clamped silently. Without
+            it every security is listed, or the top 50 with `expand`.
+
+    StyleRequestSecurity:
+      type: object
+      required: [weight]
+      description: A security named by `compositeFigi` or, without it, by `ticker`.
+      properties:
+        ticker:
+          type: string
+          description: Ticker of an active security, or `$CASH`.
+          example: QQQ
+        compositeFigi:
+          type: string
+          example: BBG000BSWKH7
+        weight:
+          type: number
+          format: double
+          description: In any unit, such as a percentage or a market value. Negative for a short position. The weights must add up to more than 0.
+          example: 60
 
     SecurityStyle:
       allOf:
@@ -2707,6 +2878,7 @@ components:
           properties:
             ticker:
               type: string
+              description: Empty when it is not known.
             figi:
               type: string
               nullable: true
@@ -2717,8 +2889,29 @@ components:
             weight:
               type: number
               format: double
-              description: Fraction of the portfolio's value. Negative for a short position.
+              description: Fraction of the portfolio's value, directly and through funds. Negative for a short position.
+            heldThrough:
+              type: array
+              description: The portfolio's funds that hold the security and the part of `weight` each accounts for; the rest is held directly. Only with `expand`, and left out when it is held directly alone.
+              items:
+                $ref: '#/components/schemas/HeldThrough'
+            unidentified:
+              type: boolean
+              description: True for the part of the fund named by `figi` that its report does not identify, such as bonds. Left out otherwise.
         - $ref: '#/components/schemas/StyleBoxPosition'
+
+    HeldThrough:
+      type: object
+      required: [ticker, figi, weight]
+      properties:
+        ticker:
+          type: string
+        figi:
+          type: string
+        weight:
+          type: number
+          format: double
+          description: Fraction of the portfolio's value.
 
     PortfolioStyleHistoryResponse:
       type: object
@@ -2752,6 +2945,49 @@ components:
         series:
           type: array
           description: Ordered by name.
+          items:
+            $ref: '#/components/schemas/AnalyticSeries'
+        holdingsDate:
+          type: string
+          format: date
+          description: Date of the fund's report `ellipse` and `constituents` are from. Left out for a stock, and when pv-data has no report from the fund in the 270 days before `scoresDate`.
+        scoresDate:
+          type: string
+          format: date
+          description: Month-end the scores behind `ellipse` are from. Left out when `holdingsDate` is.
+        ellipse:
+          description: Left out when `holdingsDate` is, and when the scored holdings are too few, or too much alike, to form an ellipse.
+          allOf:
+            - $ref: '#/components/schemas/StyleEllipse'
+        constituents:
+          type: array
+          description: The fund's largest holdings, by weight descending. Left out without `expand`, and when `holdingsDate` is.
+          items:
+            $ref: '#/components/schemas/ConstituentAnalytics'
+
+    ConstituentAnalytics:
+      type: object
+      required: [ticker, figi, name, weight, series]
+      properties:
+        ticker:
+          type: string
+          description: Empty when it is not known.
+        figi:
+          type: string
+        name:
+          type: string
+          nullable: true
+          description: Null when it is not known.
+        weight:
+          type: number
+          format: double
+          description: Fraction of the fund, directly and through funds it holds. Negative for a short position.
+        unidentified:
+          type: boolean
+          description: True for the part of the fund named by `figi` that its report does not identify, such as bonds. Left out otherwise.
+        series:
+          type: array
+          description: Ordered by name. Empty when the holding has no analytics.
           items:
             $ref: '#/components/schemas/AnalyticSeries'
 

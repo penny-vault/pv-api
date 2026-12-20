@@ -17,7 +17,6 @@ package portfolio
 import (
 	"context"
 	"errors"
-	"sort"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -69,11 +68,32 @@ type StyleScores struct {
 type StyleScoreReader interface {
 	// LatestStyleScores returns the scores of the latest month-end that has
 	// any, whether or not figis are among them, or nil when there is none.
-	LatestStyleScores(ctx context.Context, figis []string) (*StyleScores, error)
+	// Only month-ends on or before a non-nil asOf count.
+	LatestStyleScores(ctx context.Context, figis []string, asOf *time.Time) (*StyleScores, error)
 	// MonthlyStyleScores returns the scores of each month from the month of
 	// from through the month of to, oldest first. A month is absent only when
 	// no security at all was scored in it.
 	MonthlyStyleScores(ctx context.Context, figis []string, from, to time.Time) ([]StyleScores, error)
+	// FundReports returns, by composite FIGI, the latest holdings reported on
+	// or before asOf by each of figis that is a fund. Funds without a recent
+	// enough report are absent.
+	FundReports(ctx context.Context, figis []string, asOf time.Time) (map[string]FundReport, error)
+	// LookupSecurities returns what is known about the securities with one of
+	// figis, and about the active ones with one of tickers.
+	LookupSecurities(ctx context.Context, figis, tickers []string) (SecurityLookup, error)
+}
+
+// SecurityIdentity is how a security is currently known.
+type SecurityIdentity struct {
+	Figi   string
+	Ticker string
+	Name   string
+}
+
+// SecurityLookup finds securities by composite FIGI or ticker.
+type SecurityLookup struct {
+	ByFigi   map[string]SecurityIdentity
+	ByTicker map[string]SecurityIdentity
 }
 
 // Position is the market value of one holding, $CASH included.
@@ -101,8 +121,25 @@ func (day DayPositions) total() float64 {
 // Style implements GET /portfolios/{slug}/style.
 func (h *Handler) Style(c fiber.Ctx) error {
 	slug := string([]byte(c.Params("slug")))
+	expand, err := ParseExpand(c.Query("expand"))
+	if err != nil {
+		return writeProblem(c, fiber.StatusUnprocessableEntity, "Unprocessable Entity", err.Error())
+	}
+	options := StyleOptions{Expand: expand, Top: parseStyleTop(c.Query("top"))}
 	return h.readStyle(c, func(months []DayPositions) (any, error) {
-		return h.portfolioStyle(c.Context(), slug, months[len(months)-1])
+		held := months[len(months)-1]
+		box, err := PlaceOnStyleBox(c.Context(), h.styleScores, held.Positions, options)
+		if err != nil {
+			return nil, err
+		}
+		return &openapi.PortfolioStyleResponse{
+			PortfolioSlug: slug,
+			HoldingsDate:  openapi_types.Date{Time: held.Date},
+			ScoresDate:    box.ScoresDate,
+			Centroid:      box.Centroid,
+			Ellipse:       box.Ellipse,
+			Securities:    box.Securities,
+		}, nil
 	})
 }
 
@@ -130,58 +167,6 @@ func (h *Handler) readStyle(c fiber.Ctx, respond func([]DayPositions) (any, erro
 		}
 		return respond(months)
 	})
-}
-
-func (h *Handler) portfolioStyle(ctx context.Context, slug string, held DayPositions) (*openapi.PortfolioStyleResponse, error) {
-	figis := heldFigis(held)
-	scores, err := h.styleScores.LatestStyleScores(ctx, figis)
-	if err != nil {
-		return nil, err
-	}
-
-	resp := &openapi.PortfolioStyleResponse{
-		PortfolioSlug: slug,
-		HoldingsDate:  openapi_types.Date{Time: held.Date},
-		Securities:    make([]openapi.SecurityStyle, 0, len(held.Positions)),
-	}
-	var byFigi map[string]SecurityStyleScores
-	if scores != nil {
-		resp.ScoresDate = &openapi_types.Date{Time: scores.Date}
-		byFigi = scores.Securities
-	}
-	resp.Centroid = styleCentroid(held, byFigi)
-
-	names := h.lookupSecurityNames(ctx, figis)
-	total := held.total()
-	for _, position := range held.Positions {
-		placed := styleBoxPosition(byFigi[position.Figi])
-		security := openapi.SecurityStyle{
-			Ticker:        position.Ticker,
-			StyleScore:    placed.StyleScore,
-			SizeScore:     placed.SizeScore,
-			Style:         placed.Style,
-			Size:          placed.Size,
-			StyleCoverage: placed.StyleCoverage,
-			SizeCoverage:  placed.SizeCoverage,
-		}
-		if total > 0 {
-			security.Weight = position.MarketValue / total
-		}
-		if position.Figi != "" {
-			security.Figi = &position.Figi
-		}
-		if name := names[position.Figi]; name != "" {
-			security.Name = &name
-		}
-		resp.Securities = append(resp.Securities, security)
-	}
-	sort.SliceStable(resp.Securities, func(i, j int) bool {
-		if resp.Securities[i].Weight != resp.Securities[j].Weight {
-			return resp.Securities[i].Weight > resp.Securities[j].Weight
-		}
-		return resp.Securities[i].Ticker < resp.Securities[j].Ticker
-	})
-	return resp, nil
 }
 
 func (h *Handler) portfolioStyleHistory(ctx context.Context, slug string, months []DayPositions) (*openapi.PortfolioStyleHistoryResponse, error) {

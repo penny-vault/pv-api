@@ -17,8 +17,11 @@ package portfolio_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	"github.com/bytedance/sonic"
@@ -39,9 +42,28 @@ type fakeStyleScores struct {
 	err      error
 	figis    [][]string
 	from, to time.Time
+	reports  map[string]portfolio.FundReport
+	asOf     time.Time
+	known    portfolio.SecurityLookup
+	knownErr error
 }
 
-func (f *fakeStyleScores) LatestStyleScores(_ context.Context, figis []string) (*portfolio.StyleScores, error) {
+func (f *fakeStyleScores) FundReports(_ context.Context, figis []string, asOf time.Time) (map[string]portfolio.FundReport, error) {
+	f.asOf = asOf
+	found := map[string]portfolio.FundReport{}
+	for _, figi := range figis {
+		if report, ok := f.reports[figi]; ok {
+			found[figi] = report
+		}
+	}
+	return found, nil
+}
+
+func (f *fakeStyleScores) LookupSecurities(_ context.Context, _, _ []string) (portfolio.SecurityLookup, error) {
+	return f.known, f.knownErr
+}
+
+func (f *fakeStyleScores) LatestStyleScores(_ context.Context, figis []string, _ *time.Time) (*portfolio.StyleScores, error) {
 	f.figis = append(f.figis, figis)
 	return f.latest, f.err
 }
@@ -105,7 +127,9 @@ var _ = Describe("portfolio style endpoints", func() {
 			stockFigi: stockScored(190, 250),
 			fundFigi:  scored(110, 150, 0.5),
 		})
-		scores = &fakeStyleScores{latest: &latest}
+		scores = &fakeStyleScores{latest: &latest, known: portfolio.SecurityLookup{
+			ByFigi: map[string]portfolio.SecurityIdentity{fundFigi: {Figi: fundFigi, Ticker: "RENAMED", Name: "A Fund"}},
+		}}
 
 		path := snapshotPath
 		store := &fakeStore{}
@@ -115,8 +139,7 @@ var _ = Describe("portfolio style endpoints", func() {
 		}}
 		opener := &fakeSnapshotOpener{readers: map[string]portfolio.SnapshotReader{snapshotPath: reader}}
 		handler = portfolio.NewHandler(store, &fakeStrategyStore{}, opener, nil, nil, nil, strategy.EphemeralOptions{}).
-			WithStyleScores(scores).
-			WithSecurityNames(fakeSecurityNamer{names: map[string]string{fundFigi: "A Fund"}})
+			WithStyleScores(scores)
 		app = fiber.New(fiber.Config{JSONEncoder: sonic.Marshal, JSONDecoder: sonic.Unmarshal})
 		app.Use(func(c fiber.Ctx) error {
 			c.Locals(types.AuthSubjectKey{}, sub)
@@ -134,8 +157,8 @@ var _ = Describe("portfolio style endpoints", func() {
 		Expect(err).NotTo(HaveOccurred())
 		return resp.StatusCode, string(body)
 	}
-	getStyle := func() openapi.PortfolioStyleResponse {
-		status, body := get("/style")
+	getStyle := func(query ...string) openapi.PortfolioStyleResponse {
+		status, body := get("/style" + strings.Join(query, ""))
 		Expect(status).To(Equal(fiber.StatusOK), body)
 		var decoded openapi.PortfolioStyleResponse
 		Expect(sonic.Unmarshal([]byte(body), &decoded)).To(Succeed())
@@ -255,6 +278,198 @@ var _ = Describe("portfolio style endpoints", func() {
 			}, reader.monthEnds...)
 			Expect(getStyle().HoldingsDate.String()).To(Equal("2024-06-12"))
 		})
+	})
+
+	Describe("funds in GET /portfolios/{slug}/style", func() {
+		const (
+			innerFigi = "BBG000000004"
+			otherFigi = "BBG000000005"
+		)
+		weight := func(security openapi.SecurityStyle, want float64) {
+			GinkgoHelper()
+			Expect(security.Weight).To(BeNumerically("~", want, 1e-9))
+		}
+
+		// FUND is 40% of the portfolio. It holds STK, a fund that holds STK
+		// and OTH, and 10% its report does not identify.
+		BeforeEach(func() {
+			scores.reports = map[string]portfolio.FundReport{
+				fundFigi: {Date: day("2024-03-31"), Holdings: []portfolio.FundHolding{
+					{Ticker: "OLDSTK", Figi: stockFigi, Weight: 0.5},
+					{Ticker: "INNER", Figi: innerFigi, Weight: 0.4},
+				}},
+				innerFigi: {Date: day("2024-03-31"), Holdings: []portfolio.FundHolding{
+					{Ticker: "OLDSTK", Figi: stockFigi, Weight: 0.25},
+					{Ticker: "OTH", Figi: otherFigi, Weight: 0.75},
+				}},
+			}
+			scores.latest.Securities[otherFigi] = stockScored(90, 50)
+		})
+
+		It("lists funds as they are without expand", func() {
+			resp := getStyle()
+			Expect(resp.Securities).To(HaveLen(4))
+			Expect(resp.Securities[0].Ticker).To(Equal("FUND"))
+			Expect(resp.Securities[0].HeldThrough).To(BeNil())
+		})
+
+		It("breaks funds out, combining what is held more than once", func() {
+			securities := getStyle("?expand=true").Securities
+			Expect(securities).To(HaveLen(4))
+			stock, bond, other, rest := securities[0], securities[1], securities[2], securities[3]
+
+			Expect(stock.Ticker).To(Equal("STK"))
+			weight(stock, 0.3+0.4*(0.5+0.4*0.25))
+			Expect(*stock.HeldThrough).To(HaveLen(1))
+			Expect((*stock.HeldThrough)[0].Ticker).To(Equal("FUND"))
+			Expect((*stock.HeldThrough)[0].Weight).To(BeNumerically("~", 0.24, 1e-9))
+			Expect(bond.HeldThrough).To(BeNil())
+			Expect(other.Ticker).To(Equal("OTH"))
+			weight(other, 0.4*0.4*0.75)
+			Expect(*other.StyleScore).To(Equal(90.0))
+
+			Expect(*rest.Unidentified).To(BeTrue())
+			Expect(*rest.Figi).To(Equal(fundFigi))
+			Expect(rest.StyleScore).To(BeNil())
+			weight(rest, 0.4*0.1)
+			Expect(scores.asOf).To(Equal(day("2024-05-31")))
+		})
+
+		It("gives the same centroid and ellipse whatever is listed", func() {
+			closed, opened := getStyle(), getStyle("?expand=true&top=1")
+			Expect(opened.Securities).To(HaveLen(1))
+			Expect(opened.Centroid).To(Equal(closed.Centroid))
+			Expect(opened.Ellipse).To(Equal(closed.Ellipse))
+		})
+
+		It("lists the largest holdings, without cash, with top", func() {
+			reader.monthEnds[0].Positions[0].MarketValue = 5000
+			securities := getStyle("?top=2").Securities
+			Expect(securities).To(HaveLen(2))
+			Expect(securities[0].Ticker).To(Equal("FUND"))
+			Expect(securities[1].Ticker).To(Equal("STK"))
+		})
+
+		DescribeTable("limits the list",
+			func(query string, want int) {
+				holdings := make([]portfolio.FundHolding, 60)
+				for i := range holdings {
+					holdings[i] = portfolio.FundHolding{Figi: fmt.Sprintf("HELD%08d", i), Weight: 1.0 / 60}
+				}
+				scores.reports = map[string]portfolio.FundReport{fundFigi: {Holdings: holdings}}
+				Expect(getStyle(query).Securities).To(HaveLen(want))
+			},
+			Entry("to 50 when funds are broken out", "?expand=true", 50),
+			Entry("to 50 at most", "?expand=true&top=1000", 50),
+			Entry("to 1 at least", "?top=0", 1),
+			Entry("not at all for a top that is not a number", "?top=many", 4),
+		)
+
+		It("does not open short positions in funds", func() {
+			reader.monthEnds[0].Positions = []portfolio.Position{
+				position("$CASH", "", 1000), position("FUND", fundFigi, -500), position("STK", stockFigi, 500),
+			}
+			securities := getStyle("?expand=true").Securities
+			Expect(securities[len(securities)-1].Ticker).To(Equal("FUND"))
+			weight(securities[len(securities)-1], -0.5)
+		})
+
+		It("stops at funds that hold each other", func() {
+			scores.reports[innerFigi] = portfolio.FundReport{Holdings: []portfolio.FundHolding{{Ticker: "FUND", Figi: fundFigi, Weight: 1}}}
+			total := 0.0
+			for _, security := range getStyle("?expand=true").Securities {
+				total += security.Weight
+			}
+			Expect(total).To(BeNumerically("~", 0.9, 1e-9))
+		})
+
+		It("goes without names when they cannot be looked up", func() {
+			scores.knownErr = errors.New("boom")
+			Expect(getStyle().Securities[0].Name).To(BeNil())
+		})
+
+		It("rejects an expand that is not a boolean", func() {
+			status, _ := get("/style?expand=perhaps")
+			Expect(status).To(Equal(fiber.StatusUnprocessableEntity))
+		})
+	})
+
+	Describe("the ellipse", func() {
+		// hold makes a portfolio of equal positions with these scores.
+		hold := func(points ...[2]float64) {
+			positions := make([]portfolio.Position, 0, len(points))
+			for i, point := range points {
+				figi := fmt.Sprintf("HELD%08d", i)
+				positions = append(positions, position("H", figi, 100))
+				scores.latest.Securities[figi] = stockScored(point[0], point[1])
+			}
+			reader.monthEnds[0].Positions = positions
+		}
+
+		It("has the spread's axes and just holds 75% of the weight", func() {
+			hold([2]float64{170, 200}, [2]float64{130, 200}, [2]float64{150, 210}, [2]float64{150, 190},
+				[2]float64{170, 200}, [2]float64{130, 200}, [2]float64{190, 200}, [2]float64{110, 200})
+			ellipse := getStyle().Ellipse
+			Expect(ellipse.CenterStyle).To(BeNumerically("~", 150, 1e-9))
+			Expect(ellipse.CenterSize).To(BeNumerically("~", 200, 1e-9))
+			// The variances are 600 and 25. Relative to them the two at sizes
+			// 190 and 210 are farthest out, so the ellipse ends at the two at
+			// styles 110 and 190.
+			Expect(ellipse.SemiMajorAxis).To(BeNumerically("~", 40, 1e-9))
+			Expect(ellipse.SemiMinorAxis).To(BeNumerically("~", 40*math.Sqrt(25.0/600), 1e-9))
+			Expect(ellipse.Angle).To(BeNumerically("~", 0, 1e-9))
+			Expect(ellipse.Containment).To(BeNumerically("~", 0.75, 1e-9))
+		})
+
+		DescribeTable("measures its angle counterclockwise from the style axis",
+			func(alongStyle, alongSize, want float64) {
+				hold([2]float64{150 + alongStyle, 200 + alongSize}, [2]float64{150 - alongStyle, 200 - alongSize},
+					[2]float64{150 + alongSize/10, 200 - alongStyle/10}, [2]float64{150 - alongSize/10, 200 + alongStyle/10})
+				Expect(getStyle().Ellipse.Angle).To(BeNumerically("~", want, 1e-6))
+			},
+			Entry("large value to small growth", 30.0, -30.0, -45.0),
+			Entry("small value to large growth", 30.0, 30.0, 45.0),
+			Entry("mostly size", 0.0, 30.0, 90.0),
+			Entry("mostly style", 30.0, 0.0, 0.0),
+		)
+
+		It("passes through its farthest holding, by the documented formula", func() {
+			hold([2]float64{180, 230}, [2]float64{140, 180}, [2]float64{120, 210}, [2]float64{160, 180})
+			ellipse := getStyle().Ellipse
+			sin, cos := math.Sincos(ellipse.Angle * math.Pi / 180)
+			closest := math.Inf(1)
+			for degrees := 0.0; degrees < 360; degrees += 0.01 {
+				sinT, cosT := math.Sincos(degrees * math.Pi / 180)
+				style := ellipse.CenterStyle + ellipse.SemiMajorAxis*cosT*cos - ellipse.SemiMinorAxis*sinT*sin
+				size := ellipse.CenterSize + ellipse.SemiMajorAxis*cosT*sin + ellipse.SemiMinorAxis*sinT*cos
+				for _, held := range [][2]float64{{180, 230}, {140, 180}, {120, 210}, {160, 180}} {
+					closest = min(closest, math.Hypot(style-held[0], size-held[1]))
+				}
+			}
+			Expect(closest).To(BeNumerically("<", 0.01))
+		})
+
+		It("is drawn from what funds hold even when they are not broken out", func() {
+			reader.monthEnds[0].Positions = []portfolio.Position{position("FUND", fundFigi, 100)}
+			Expect(getStyle().Ellipse).To(BeNil())
+			scores.reports = map[string]portfolio.FundReport{fundFigi: {Holdings: []portfolio.FundHolding{
+				{Figi: "A", Weight: 0.3}, {Figi: "B", Weight: 0.3}, {Figi: "C", Weight: 0.4},
+			}}}
+			scores.latest.Securities["A"] = stockScored(100, 100)
+			scores.latest.Securities["B"] = stockScored(200, 100)
+			scores.latest.Securities["C"] = stockScored(150, 250)
+			Expect(getStyle().Ellipse).NotTo(BeNil())
+		})
+
+		DescribeTable("is null without a spread in two directions",
+			func(points ...[2]float64) {
+				hold(points...)
+				Expect(getStyle().Ellipse).To(BeNil())
+			},
+			Entry("one holding", [2]float64{150, 200}),
+			Entry("two holdings", [2]float64{150, 200}, [2]float64{100, 120}),
+			Entry("holdings in a line", [2]float64{100, 100}, [2]float64{150, 150}, [2]float64{200, 200}),
+		)
 	})
 
 	Describe("GET /portfolios/{slug}/style/history", func() {

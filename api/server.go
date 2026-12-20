@@ -139,6 +139,7 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 		analyticsReader = PVDataAnalytics{Pool: conf.PVDataPool}
 	}
 	RegisterSecurityAnalyticsRoutes(protected, analyticsReader)
+	RegisterStyleRoutes(protected, analyticsReader)
 
 	marketRoutes := MarketRoutesConfig{Groups: MarketGroups, Now: time.Now}
 	if conf.PVDataPool != nil {

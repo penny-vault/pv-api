@@ -48,10 +48,12 @@ type AnalyticsFilter struct {
 	To     *time.Time
 }
 
-// SecurityAnalyticsReader loads the analytics of one security, ordered by
-// series name and then date.
+// SecurityAnalyticsReader loads analytics and what is needed to open funds.
 type SecurityAnalyticsReader interface {
-	SecurityAnalytics(ctx context.Context, figi string, filter AnalyticsFilter) ([]openapi.AnalyticSeries, error)
+	portfolio.StyleScoreReader
+	// SecurityAnalytics returns the series of each of figis, ordered by name
+	// and then date. Securities without analytics are absent.
+	SecurityAnalytics(ctx context.Context, figis []string, filter AnalyticsFilter) (map[string][]openapi.AnalyticSeries, error)
 }
 
 // PVDataAnalytics reads the analytics view of a pv-data database. Until the
@@ -61,33 +63,35 @@ type PVDataAnalytics struct {
 }
 
 const securityAnalyticsSQL = `
-SELECT series, event_date, value, coverage
+SELECT composite_figi::text, series, event_date, value, coverage
   FROM analytics
- WHERE composite_figi = $1
+ WHERE composite_figi = ANY($1)
    AND ($2::text[] IS NULL OR series = ANY($2))
    AND ($3::date IS NULL OR event_date >= $3)
    AND ($4::date IS NULL OR event_date <= $4)
- ORDER BY series, event_date`
+ ORDER BY composite_figi, series, event_date`
 
 // SecurityAnalytics implements SecurityAnalyticsReader.
-func (a PVDataAnalytics) SecurityAnalytics(ctx context.Context, figi string, filter AnalyticsFilter) ([]openapi.AnalyticSeries, error) {
-	rows, err := a.Pool.Query(ctx, securityAnalyticsSQL, figi, filter.Series, filter.From, filter.To)
+func (a PVDataAnalytics) SecurityAnalytics(ctx context.Context, figis []string, filter AnalyticsFilter) (map[string][]openapi.AnalyticSeries, error) {
+	rows, err := a.Pool.Query(ctx, securityAnalyticsSQL, figis, filter.Series, filter.From, filter.To)
 	if err != nil {
 		return nil, analyticsError("security analytics", err)
 	}
 	defer rows.Close()
 
-	found := []openapi.AnalyticSeries{}
+	byFigi := make(map[string][]openapi.AnalyticSeries, len(figis))
 	for rows.Next() {
-		var name string
+		var figi, name string
 		var date time.Time
 		var point openapi.AnalyticPoint
-		if err := rows.Scan(&name, &date, &point.Value, &point.Coverage); err != nil {
+		if err := rows.Scan(&figi, &name, &date, &point.Value, &point.Coverage); err != nil {
 			return nil, fmt.Errorf("security analytics scan: %w", err)
 		}
 		point.Date = openapi_types.Date{Time: date}
+		found := byFigi[figi]
 		if len(found) == 0 || found[len(found)-1].Name != name {
 			found = append(found, openapi.AnalyticSeries{Name: name})
+			byFigi[figi] = found
 		}
 		series := &found[len(found)-1]
 		series.Points = append(series.Points, point)
@@ -95,7 +99,7 @@ func (a PVDataAnalytics) SecurityAnalytics(ctx context.Context, figi string, fil
 	if err := rows.Err(); err != nil {
 		return nil, analyticsError("security analytics", err)
 	}
-	return found, nil
+	return byFigi, nil
 }
 
 // styleScoresSelect reads the scores of $1 on every date in scored. A date on
@@ -116,7 +120,8 @@ SELECT scored.event_date, coalesce(a.composite_figi::text, ''), coalesce(a.serie
 
 const latestStyleScoresSQL = `
 WITH scored AS (
-  SELECT max(event_date) AS event_date FROM analytics WHERE series = ANY($2)
+  SELECT max(event_date) AS event_date FROM analytics
+   WHERE series = ANY($2) AND ($3::date IS NULL OR event_date <= $3)
 )` + styleScoresSelect
 
 const monthlyStyleScoresSQL = `
@@ -130,8 +135,8 @@ WITH months AS (
 )` + styleScoresSelect
 
 // LatestStyleScores implements portfolio.StyleScoreReader.
-func (a PVDataAnalytics) LatestStyleScores(ctx context.Context, figis []string) (*portfolio.StyleScores, error) {
-	scores, err := a.styleScores(ctx, latestStyleScoresSQL, figis, styleSeries)
+func (a PVDataAnalytics) LatestStyleScores(ctx context.Context, figis []string, asOf *time.Time) (*portfolio.StyleScores, error) {
+	scores, err := a.styleScores(ctx, latestStyleScoresSQL, figis, styleSeries, asOf)
 	if err != nil || len(scores) == 0 {
 		return nil, err
 	}
@@ -141,6 +146,108 @@ func (a PVDataAnalytics) LatestStyleScores(ctx context.Context, figis []string) 
 // MonthlyStyleScores implements portfolio.StyleScoreReader.
 func (a PVDataAnalytics) MonthlyStyleScores(ctx context.Context, figis []string, from, to time.Time) ([]portfolio.StyleScores, error) {
 	return a.styleScores(ctx, monthlyStyleScoresSQL, figis, styleSeries, from, to)
+}
+
+// fundReportsSQL reads the latest report of each of $1 that is a fund, between
+// $3 and $2. Reports are keyed by the fund's current ticker, in a view that also
+// holds indexes, which have no asset of a fund type.
+const fundReportsSQL = `
+SELECT DISTINCT ON (fund.composite_figi) fund.composite_figi, report.snapshot_date, report.constituents
+  FROM (SELECT DISTINCT composite_figi::text AS composite_figi, ticker
+          FROM assets
+         WHERE composite_figi = ANY($1)
+           AND active
+           AND asset_type::text IN ('ETF', 'MF', 'ETN', 'CEF')) AS fund
+ CROSS JOIN LATERAL (
+       SELECT snapshot_date, constituents
+         FROM indices_snapshot
+        WHERE index_ticker = fund.ticker
+          AND snapshot_date BETWEEN $3 AND $2
+        ORDER BY snapshot_date DESC
+        LIMIT 1) AS report
+ ORDER BY fund.composite_figi, report.snapshot_date DESC`
+
+// maxFundReportDays is how old a fund's report may be. pv-data scores funds
+// with the same limit.
+const maxFundReportDays = 270
+
+// fundConstituent is an element of a report's constituents.
+type fundConstituent struct {
+	Ticker        string  `json:"ticker"`
+	CompositeFigi string  `json:"composite_figi"`
+	Weight        float64 `json:"weight"`
+}
+
+// FundReports implements portfolio.StyleScoreReader.
+func (a PVDataAnalytics) FundReports(ctx context.Context, figis []string, asOf time.Time) (map[string]portfolio.FundReport, error) {
+	if len(figis) == 0 {
+		return map[string]portfolio.FundReport{}, nil
+	}
+	rows, err := a.Pool.Query(ctx, fundReportsSQL, figis, asOf, asOf.AddDate(0, 0, -maxFundReportDays))
+	if err != nil {
+		return nil, analyticsError("fund reports", err)
+	}
+	defer rows.Close()
+
+	reports := make(map[string]portfolio.FundReport)
+	for rows.Next() {
+		var figi string
+		var report portfolio.FundReport
+		var constituents []fundConstituent
+		if err := rows.Scan(&figi, &report.Date, &constituents); err != nil {
+			return nil, fmt.Errorf("fund reports scan: %w", err)
+		}
+		report.Holdings = make([]portfolio.FundHolding, 0, len(constituents))
+		for _, held := range constituents {
+			report.Holdings = append(report.Holdings, portfolio.FundHolding{
+				Ticker: held.Ticker, Figi: held.CompositeFigi, Weight: held.Weight,
+			})
+		}
+		reports[figi] = report
+	}
+	if err := rows.Err(); err != nil {
+		return nil, analyticsError("fund reports", err)
+	}
+	return reports, nil
+}
+
+// An asset may have several rows, one per ticker it has traded under. The
+// active and most recently updated one comes first.
+const lookupSecuritiesSQL = `
+SELECT composite_figi::text, ticker, coalesce(name, ''), active
+  FROM assets
+ WHERE composite_figi = ANY($1) OR (active AND ticker = ANY($2))
+ ORDER BY active DESC, last_updated DESC NULLS LAST, ticker`
+
+// LookupSecurities implements portfolio.StyleScoreReader.
+func (a PVDataAnalytics) LookupSecurities(ctx context.Context, figis, tickers []string) (portfolio.SecurityLookup, error) {
+	rows, err := a.Pool.Query(ctx, lookupSecuritiesSQL, figis, tickers)
+	if err != nil {
+		return portfolio.SecurityLookup{}, fmt.Errorf("lookup securities: %w", err)
+	}
+	defer rows.Close()
+
+	lookup := portfolio.SecurityLookup{
+		ByFigi:   make(map[string]portfolio.SecurityIdentity),
+		ByTicker: make(map[string]portfolio.SecurityIdentity),
+	}
+	for rows.Next() {
+		var found portfolio.SecurityIdentity
+		var active bool
+		if err := rows.Scan(&found.Figi, &found.Ticker, &found.Name, &active); err != nil {
+			return portfolio.SecurityLookup{}, fmt.Errorf("lookup securities scan: %w", err)
+		}
+		if _, ok := lookup.ByFigi[found.Figi]; !ok {
+			lookup.ByFigi[found.Figi] = found
+		}
+		if _, ok := lookup.ByTicker[found.Ticker]; !ok && active {
+			lookup.ByTicker[found.Ticker] = found
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return portfolio.SecurityLookup{}, fmt.Errorf("lookup securities: %w", err)
+	}
+	return lookup, nil
 }
 
 func (a PVDataAnalytics) styleScores(ctx context.Context, sql string, args ...any) ([]portfolio.StyleScores, error) {
@@ -211,15 +318,62 @@ func RegisterSecurityAnalyticsRoutes(r fiber.Router, reader SecurityAnalyticsRea
 			return WriteProblemWithDetail(c, ErrInvalidParams, err.Error())
 		}
 
-		series, err := reader.SecurityAnalytics(c.Context(), figi, filter)
+		expand, err := portfolio.ParseExpand(c.Query("expand"))
+		if err != nil {
+			return WriteProblemWithDetail(c, ErrInvalidParams, err.Error())
+		}
+		top := 0
+		if expand {
+			top = portfolio.ParseConstituentsTop(c.Query("top"))
+		}
+
+		resp, err := securityAnalytics(c.Context(), reader, figi, filter, top)
 		if errors.Is(err, portfolio.ErrAnalyticsUnavailable) {
 			return WriteProblemWithDetail(c, ErrNotImplemented, portfolio.ErrAnalyticsUnavailable.Error())
 		}
 		if err != nil {
 			return WriteProblem(c, err)
 		}
-		return c.JSON(openapi.SecurityAnalyticsResponse{CompositeFigi: figi, Series: series})
+		return c.JSON(resp)
 	})
+}
+
+// securityAnalytics builds the response for figi, with its top holdings when
+// it is a fund.
+func securityAnalytics(ctx context.Context, reader SecurityAnalyticsReader, figi string, filter AnalyticsFilter, top int) (*openapi.SecurityAnalyticsResponse, error) {
+	resp := &openapi.SecurityAnalyticsResponse{CompositeFigi: figi}
+	fund, err := portfolio.FundConstituents(ctx, reader, figi, filter.To, top)
+	if err != nil {
+		return nil, err
+	}
+
+	figis := []string{figi}
+	if fund != nil {
+		resp.HoldingsDate = &openapi_types.Date{Time: fund.HoldingsDate}
+		resp.ScoresDate = &openapi_types.Date{Time: fund.ScoresDate}
+		resp.Ellipse = fund.Ellipse
+		for _, constituent := range fund.Largest {
+			figis = append(figis, constituent.Figi)
+		}
+	}
+	byFigi, err := reader.SecurityAnalytics(ctx, figis, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	resp.Series = byFigi[figi]
+	if resp.Series == nil {
+		resp.Series = []openapi.AnalyticSeries{}
+	}
+	if fund != nil && top > 0 {
+		for i, constituent := range fund.Largest {
+			if series := byFigi[constituent.Figi]; series != nil && constituent.Unidentified == nil {
+				fund.Largest[i].Series = series
+			}
+		}
+		resp.Constituents = &fund.Largest
+	}
+	return resp, nil
 }
 
 func parseAnalyticsFilter(c fiber.Ctx) (AnalyticsFilter, error) {
