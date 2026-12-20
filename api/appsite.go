@@ -23,8 +23,9 @@ import (
 // (team MBF983NJY2) for web credentials. The app needs it to open a broker's
 // sign-in page in the system sign-in window with a callback on this host,
 // such as https://api.pennyvault.com/schwab/callback. The window catches that
-// callback before it loads, so the broker's authorization code never reaches
-// this server.
+// callback before it loads once iOS has verified this host. Until then the
+// callback loads from this server, broker's authorization code included, and
+// SchwabCallback passes it on to the app.
 const appleAppSiteAssociation = `{"webcredentials":{"apps":["MBF983NJY2.com.pennyvault.app"]}}`
 
 // AppleAppSiteAssociation serves the apple-app-site-association file. Apple
