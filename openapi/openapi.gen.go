@@ -290,6 +290,27 @@ func (e RunStatus) Valid() bool {
 	}
 }
 
+// Defines values for SizeLabel.
+const (
+	SizeLarge SizeLabel = "large"
+	SizeMid   SizeLabel = "mid"
+	SizeSmall SizeLabel = "small"
+)
+
+// Valid indicates whether the value is a known member of the SizeLabel enum.
+func (e SizeLabel) Valid() bool {
+	switch e {
+	case SizeLarge:
+		return true
+	case SizeMid:
+		return true
+	case SizeSmall:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StrategyInstallState.
 const (
 	Failed     StrategyInstallState = "failed"
@@ -308,6 +329,27 @@ func (e StrategyInstallState) Valid() bool {
 	case Pending:
 		return true
 	case Ready:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StyleLabel.
+const (
+	StyleBlend  StyleLabel = "blend"
+	StyleGrowth StyleLabel = "growth"
+	StyleValue  StyleLabel = "value"
+)
+
+// Valid indicates whether the value is a known member of the StyleLabel enum.
+func (e StyleLabel) Valid() bool {
+	switch e {
+	case StyleBlend:
+		return true
+	case StyleGrowth:
+		return true
+	case StyleValue:
 		return true
 	default:
 		return false
@@ -736,6 +778,22 @@ type AlertUpdateRequest struct {
 	// Frequency How often the alert fires. `scheduled_run` fires on every completed backtest run; the others fire on calendar cadence.
 	Frequency  *AlertFrequency `json:"frequency,omitempty"`
 	Recipients *[]string       `json:"recipients,omitempty"`
+}
+
+// AnalyticPoint defines model for AnalyticPoint.
+type AnalyticPoint struct {
+	// Coverage Share of the security the value is based on, as a fraction; 1 for a stock. Can exceed 1 for a leveraged fund.
+	Coverage float64            `json:"coverage"`
+	Date     openapi_types.Date `json:"date"`
+	Value    float64            `json:"value"`
+}
+
+// AnalyticSeries defines model for AnalyticSeries.
+type AnalyticSeries struct {
+	Name string `json:"name"`
+
+	// Points Oldest first.
+	Points []AnalyticPoint `json:"points"`
 }
 
 // BacktestRun defines model for BacktestRun.
@@ -1454,6 +1512,26 @@ type PortfolioStatistic struct {
 // PortfolioStatus Current lifecycle status of the portfolio's backtest.
 type PortfolioStatus string
 
+// PortfolioStyleHistoryResponse defines model for PortfolioStyleHistoryResponse.
+type PortfolioStyleHistoryResponse struct {
+	// Points Oldest first.
+	Points        []StyleHistoryPoint `json:"points"`
+	PortfolioSlug string              `json:"portfolioSlug"`
+}
+
+// PortfolioStyleResponse defines model for PortfolioStyleResponse.
+type PortfolioStyleResponse struct {
+	Centroid      StyleBoxPosition   `json:"centroid"`
+	HoldingsDate  openapi_types.Date `json:"holdingsDate"`
+	PortfolioSlug string             `json:"portfolioSlug"`
+
+	// ScoresDate Month-end the scores are from. Null when pv-data has calculated none.
+	ScoresDate *openapi_types.Date `json:"scoresDate"`
+
+	// Securities Every holding, `$CASH` included, by weight descending.
+	Securities []SecurityStyle `json:"securities"`
+}
+
 // PortfolioSummary Top-line numbers for the KPI strip. Every field is sourced verbatim
 // from pvbt's `metrics` table — pv-api performs no local computation.
 // Scalar fields are nullable: a null value means pvbt did not emit
@@ -1655,6 +1733,14 @@ type Security struct {
 	Ticker string `json:"ticker"`
 }
 
+// SecurityAnalyticsResponse defines model for SecurityAnalyticsResponse.
+type SecurityAnalyticsResponse struct {
+	CompositeFigi string `json:"compositeFigi"`
+
+	// Series Ordered by name.
+	Series []AnalyticSeries `json:"series"`
+}
+
 // SecurityMonthlyReturns defines model for SecurityMonthlyReturns.
 type SecurityMonthlyReturns struct {
 	// Id Composite FIGI, the same id `/portfolios/{slug}/securities` returns.
@@ -1667,6 +1753,39 @@ type SecurityMonthlyReturns struct {
 	Returns []MonthlyReturn `json:"returns"`
 	Ticker  string          `json:"ticker"`
 }
+
+// SecurityStyle defines model for SecurityStyle.
+type SecurityStyle struct {
+	Figi *string `json:"figi"`
+
+	// Name Null when it is not known.
+	Name *string `json:"name"`
+
+	// Size Null when sizeScore is.
+	Size *SizeLabel `json:"size"`
+
+	// SizeCoverage Share of the security or portfolio that sizeScore is based on, as a fraction. Can exceed 1 with leverage.
+	SizeCoverage float64 `json:"sizeCoverage"`
+
+	// SizeScore Small to large; 100 is the small/mid boundary and 200 the mid/large one. Null when nothing is scored.
+	SizeScore *float64 `json:"sizeScore"`
+
+	// Style Null when styleScore is.
+	Style *StyleLabel `json:"style"`
+
+	// StyleCoverage Share of the security or portfolio that styleScore is based on, as a fraction. Can exceed 1 with leverage.
+	StyleCoverage float64 `json:"styleCoverage"`
+
+	// StyleScore Value to growth; 150 is the middle and lower is more value. Null when nothing is scored.
+	StyleScore *float64 `json:"styleScore"`
+	Ticker     string   `json:"ticker"`
+
+	// Weight Fraction of the portfolio's value. Negative for a short position.
+	Weight float64 `json:"weight"`
+}
+
+// SizeLabel Small below a sizeScore of 100, large above 200, mid between them.
+type SizeLabel string
 
 // Strategy defines model for Strategy.
 type Strategy struct {
@@ -1741,6 +1860,54 @@ type StrategyPreset struct {
 	Name       string                 `json:"name"`
 	Parameters map[string]interface{} `json:"parameters"`
 }
+
+// StyleBoxPosition defines model for StyleBoxPosition.
+type StyleBoxPosition struct {
+	// Size Null when sizeScore is.
+	Size *SizeLabel `json:"size"`
+
+	// SizeCoverage Share of the security or portfolio that sizeScore is based on, as a fraction. Can exceed 1 with leverage.
+	SizeCoverage float64 `json:"sizeCoverage"`
+
+	// SizeScore Small to large; 100 is the small/mid boundary and 200 the mid/large one. Null when nothing is scored.
+	SizeScore *float64 `json:"sizeScore"`
+
+	// Style Null when styleScore is.
+	Style *StyleLabel `json:"style"`
+
+	// StyleCoverage Share of the security or portfolio that styleScore is based on, as a fraction. Can exceed 1 with leverage.
+	StyleCoverage float64 `json:"styleCoverage"`
+
+	// StyleScore Value to growth; 150 is the middle and lower is more value. Null when nothing is scored.
+	StyleScore *float64 `json:"styleScore"`
+}
+
+// StyleHistoryPoint defines model for StyleHistoryPoint.
+type StyleHistoryPoint struct {
+	// Date Month-end the scores are from.
+	Date openapi_types.Date `json:"date"`
+
+	// Size Null when sizeScore is.
+	Size *SizeLabel `json:"size"`
+
+	// SizeCoverage Share of the security or portfolio that sizeScore is based on, as a fraction. Can exceed 1 with leverage.
+	SizeCoverage float64 `json:"sizeCoverage"`
+
+	// SizeScore Small to large; 100 is the small/mid boundary and 200 the mid/large one. Null when nothing is scored.
+	SizeScore *float64 `json:"sizeScore"`
+
+	// Style Null when styleScore is.
+	Style *StyleLabel `json:"style"`
+
+	// StyleCoverage Share of the security or portfolio that styleScore is based on, as a fraction. Can exceed 1 with leverage.
+	StyleCoverage float64 `json:"styleCoverage"`
+
+	// StyleScore Value to growth; 150 is the middle and lower is more value. Null when nothing is scored.
+	StyleScore *float64 `json:"styleScore"`
+}
+
+// StyleLabel A stock is value below a styleScore of 100 and growth above 200; a fund or portfolio is value below 125 and growth above 175.
+type StyleLabel string
 
 // TargetAllocationItem defines model for TargetAllocationItem.
 type TargetAllocationItem struct {
@@ -1974,6 +2141,18 @@ type UpgradePortfolioStrategyJSONBody struct {
 type SearchSecuritiesParams struct {
 	// Q Text to search for. Omitted or empty returns an empty array.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// GetSecurityAnalyticsParams defines parameters for GetSecurityAnalytics.
+type GetSecurityAnalyticsParams struct {
+	// Series Comma-separated series names to return. Defaults to all. Names with no data are left out.
+	Series *string `form:"series,omitempty" json:"series,omitempty"`
+
+	// From Inclusive lower bound on the date (YYYY-MM-DD).
+	From *openapi_types.Date `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Inclusive upper bound on the date (YYYY-MM-DD).
+	To *openapi_types.Date `form:"to,omitempty" json:"to,omitempty"`
 }
 
 // GetSecurityFeesParams defines parameters for GetSecurityFees.

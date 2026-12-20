@@ -58,7 +58,7 @@ type Config struct {
 	Auth              AuthConfig
 	Registry          RegistryConfig
 	Pool              *pgxpool.Pool        // optional: if set, real handlers mount; otherwise stubs
-	PVDataPool        *pgxpool.Pool        // optional: pv-data database; if nil, /security, /security/fees, /markets/{group} and /portfolios/{slug}/securities/returns return 501
+	PVDataPool        *pgxpool.Pool        // optional: pv-data database; if nil, every endpoint that reads securities, markets or analytics from it returns 501
 	Dispatcher        portfolio.Dispatcher // optional: if nil, /runs POST returns 501
 	SnapshotOpener    portfolio.SnapshotOpener
 	SnapshotsDir      string // optional: enables snapshot dir cleanup on portfolio delete
@@ -134,6 +134,12 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 	}
 	RegisterFundFeeRoutes(protected, fundFeeReader, time.Now)
 
+	var analyticsReader SecurityAnalyticsReader
+	if conf.PVDataPool != nil {
+		analyticsReader = PVDataAnalytics{Pool: conf.PVDataPool}
+	}
+	RegisterSecurityAnalyticsRoutes(protected, analyticsReader)
+
 	marketRoutes := MarketRoutesConfig{Groups: MarketGroups, Now: time.Now}
 	if conf.PVDataPool != nil {
 		marketRoutes.Reader = PVDataMarkets{Pool: conf.PVDataPool}
@@ -166,6 +172,7 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 		if conf.PVDataPool != nil {
 			portfolioHandler.WithSecurityNames(PVDataSecurities{Pool: conf.PVDataPool})
 			portfolioHandler.WithSecurityPrices(PVDataMarkets{Pool: conf.PVDataPool})
+			portfolioHandler.WithStyleScores(PVDataAnalytics{Pool: conf.PVDataPool})
 		}
 		RegisterPortfolioRoutesWith(protected, portfolioHandler)
 		pushStore := push.NewPoolStore(conf.Pool)

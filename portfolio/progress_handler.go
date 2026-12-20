@@ -42,7 +42,7 @@ func (h *Handler) WithSnapshotsDir(dir string) *Handler {
 }
 
 // WithSecurityNames wires the lookup that names target-allocation items and
-// the securities in security returns. Without it every name is null.
+// the securities in security returns and style boxes. Without it every name is null.
 func (h *Handler) WithSecurityNames(namer SecurityNamer) *Handler {
 	h.securityNames = namer
 	return h
@@ -52,6 +52,13 @@ func (h *Handler) WithSecurityNames(namer SecurityNamer) *Handler {
 // Without it the endpoint responds 501.
 func (h *Handler) WithSecurityPrices(reader SecurityPriceReader) *Handler {
 	h.securityPrices = reader
+	return h
+}
+
+// WithStyleScores wires the scores style boxes are drawn from. Without it the
+// style endpoints respond 501.
+func (h *Handler) WithStyleScores(reader StyleScoreReader) *Handler {
+	h.styleScores = reader
 	return h
 }
 
