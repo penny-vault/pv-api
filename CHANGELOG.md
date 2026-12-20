@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   into what they hold, and `top` limits the list to the largest holdings.
 - The same endpoints return the ellipse around the centroid that holds 75% of
   the scored weight; for a single security, only when it is a fund.
+- `GET /schwab/callback` sends a Schwab sign-in back to the Penny Vault app when
+  iOS doesn't catch the redirect itself.
 
 ## [3.11.0] - 2026-12-20
 

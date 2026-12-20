@@ -86,7 +86,8 @@ type RegistryConfig struct {
 }
 
 // NewApp builds a Fiber v3 app with pvapi's middleware stack and routes.
-// /healthz is public; every other route is mounted under the auth middleware.
+// Routes under /api/v3 are mounted under the auth middleware; the others,
+// such as /healthz and /schwab/callback, are public.
 // ctx controls the JWK cache and (if the pool is non-nil) the strategy
 // sync goroutine. When a non-nil pool is supplied, the registry sync is
 // started in the background.
@@ -114,6 +115,7 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 
 	app.Get("/healthz", Healthz)
 	app.Get("/.well-known/apple-app-site-association", AppleAppSiteAssociation)
+	app.Get(schwabCallbackPath, SchwabCallback)
 	RegisterDocsRoutes(app)
 
 	auth, err := NewAuthMiddleware(ctx, conf.Auth)

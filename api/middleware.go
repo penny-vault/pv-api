@@ -58,7 +58,8 @@ func timerMiddleware() fiber.Handler {
 }
 
 // loggerMiddleware emits one zerolog line per request, annotated with
-// the request id, status, method, path, and handler duration.
+// the request id, status, method, path, and handler duration. The query of a
+// URL under /schwab/ is masked, as it can hold a broker's sign-in code.
 func loggerMiddleware() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		start := time.Now()
@@ -96,11 +97,11 @@ func loggerMiddleware() fiber.Handler {
 		if xff := c.Get(fiber.HeaderXForwardedFor); xff != "" {
 			ctx = ctx.Str("xff", xff)
 		}
-		if q := string(c.Request().URI().QueryString()); q != "" {
+		if q := loggableQuery(c.Path(), string(c.Request().URI().QueryString())); q != "" {
 			ctx = ctx.Str("query", q)
 		}
 		if ref := c.Get(fiber.HeaderReferer); ref != "" {
-			ctx = ctx.Str("referer", ref)
+			ctx = ctx.Str("referer", loggableReferer(ref))
 		}
 		entry := ctx.Logger()
 
