@@ -814,6 +814,26 @@ type BacktestRun struct {
 	Status    RunStatus    `json:"status"`
 }
 
+// ConstituentAnalytics defines model for ConstituentAnalytics.
+type ConstituentAnalytics struct {
+	Figi string `json:"figi"`
+
+	// Name Null when it is not known.
+	Name *string `json:"name"`
+
+	// Series Ordered by name. Empty when the holding has no analytics.
+	Series []AnalyticSeries `json:"series"`
+
+	// Ticker Empty when it is not known.
+	Ticker string `json:"ticker"`
+
+	// Unidentified True for the part of the fund named by `figi` that its report does not identify, such as bonds. Left out otherwise.
+	Unidentified *bool `json:"unidentified,omitempty"`
+
+	// Weight Fraction of the fund, directly and through funds it holds. Negative for a short position.
+	Weight float64 `json:"weight"`
+}
+
 // Device defines model for Device.
 type Device struct {
 	AppVersion string    `json:"appVersion"`
@@ -950,6 +970,15 @@ type FundFeesRequest struct {
 
 // FundFeesStatus `fees`: `fees` holds at least one row. `notAFund`: the security is not a fund (common or preferred stock, ADR, economic or synthetic series); it carries no fund expenses. `noData`: the security is or may be a fund, but no fee row qualifies; its fees are unknown, not zero. `unknown`: pv-data does not know this FIGI.
 type FundFeesStatus string
+
+// HeldThrough defines model for HeldThrough.
+type HeldThrough struct {
+	Figi   string `json:"figi"`
+	Ticker string `json:"ticker"`
+
+	// Weight Fraction of the portfolio's value.
+	Weight float64 `json:"weight"`
+}
 
 // HistoricalHolding Position reconstructed by replaying transactions. lastTradeValue is
 // quantity × last trade price seen in the transaction log, not a
@@ -1521,14 +1550,17 @@ type PortfolioStyleHistoryResponse struct {
 
 // PortfolioStyleResponse defines model for PortfolioStyleResponse.
 type PortfolioStyleResponse struct {
-	Centroid      StyleBoxPosition   `json:"centroid"`
+	Centroid StyleBoxPosition `json:"centroid"`
+
+	// Ellipse Null when the scored holdings are too few, or too much alike, to form an ellipse.
+	Ellipse       *StyleEllipse      `json:"ellipse"`
 	HoldingsDate  openapi_types.Date `json:"holdingsDate"`
 	PortfolioSlug string             `json:"portfolioSlug"`
 
 	// ScoresDate Month-end the scores are from. Null when pv-data has calculated none.
 	ScoresDate *openapi_types.Date `json:"scoresDate"`
 
-	// Securities Every holding, `$CASH` included, by weight descending.
+	// Securities By weight descending.
 	Securities []SecurityStyle `json:"securities"`
 }
 
@@ -1737,6 +1769,18 @@ type Security struct {
 type SecurityAnalyticsResponse struct {
 	CompositeFigi string `json:"compositeFigi"`
 
+	// Constituents The fund's largest holdings, by weight descending. Left out without `expand`, and when `holdingsDate` is.
+	Constituents *[]ConstituentAnalytics `json:"constituents,omitempty"`
+
+	// Ellipse Left out when `holdingsDate` is, and when the scored holdings are too few, or too much alike, to form an ellipse.
+	Ellipse *StyleEllipse `json:"ellipse,omitempty"`
+
+	// HoldingsDate Date of the fund's report `ellipse` and `constituents` are from. Left out for a stock, and when pv-data has no report from the fund in the 270 days before `scoresDate`.
+	HoldingsDate *openapi_types.Date `json:"holdingsDate,omitempty"`
+
+	// ScoresDate Month-end the scores behind `ellipse` are from. Left out when `holdingsDate` is.
+	ScoresDate *openapi_types.Date `json:"scoresDate,omitempty"`
+
 	// Series Ordered by name.
 	Series []AnalyticSeries `json:"series"`
 }
@@ -1758,6 +1802,9 @@ type SecurityMonthlyReturns struct {
 type SecurityStyle struct {
 	Figi *string `json:"figi"`
 
+	// HeldThrough The portfolio's funds that hold the security and the part of `weight` each accounts for; the rest is held directly. Only with `expand`, and left out when it is held directly alone.
+	HeldThrough *[]HeldThrough `json:"heldThrough,omitempty"`
+
 	// Name Null when it is not known.
 	Name *string `json:"name"`
 
@@ -1778,9 +1825,14 @@ type SecurityStyle struct {
 
 	// StyleScore Value to growth; 150 is the middle and lower is more value. Null when nothing is scored.
 	StyleScore *float64 `json:"styleScore"`
-	Ticker     string   `json:"ticker"`
 
-	// Weight Fraction of the portfolio's value. Negative for a short position.
+	// Ticker Empty when it is not known.
+	Ticker string `json:"ticker"`
+
+	// Unidentified True for the part of the fund named by `figi` that its report does not identify, such as bonds. Left out otherwise.
+	Unidentified *bool `json:"unidentified,omitempty"`
+
+	// Weight Fraction of the portfolio's value, directly and through funds. Negative for a short position.
 	Weight float64 `json:"weight"`
 }
 
@@ -1882,6 +1934,27 @@ type StyleBoxPosition struct {
 	StyleScore *float64 `json:"styleScore"`
 }
 
+// StyleEllipse The smallest ellipse of its shape, centered on the centroid, that holds at least 75% of the scored weight, like Morningstar's Ownership Zone. Its shape follows the weighted spread of the scores. Funds are always opened to calculate it. Lengths are in score units, on the same scale for style and size. Its points, for t from 0 to 360 degrees, are style = centerStyle + semiMajorAxis cos(t) cos(angle) - semiMinorAxis sin(t) sin(angle) and size = centerSize + semiMajorAxis cos(t) sin(angle) + semiMinorAxis sin(t) cos(angle).
+type StyleEllipse struct {
+	// Angle Degrees from the style axis to the major axis, counterclockwise with growth to the right and large at the top; above -90 and at most 90.
+	Angle float64 `json:"angle"`
+
+	// CenterSize The centroid's sizeScore.
+	CenterSize float64 `json:"centerSize"`
+
+	// CenterStyle The centroid's styleScore.
+	CenterStyle float64 `json:"centerStyle"`
+
+	// Containment Share of the scored weight inside the ellipse, as a fraction. Above 0.75 when a large holding is on its edge.
+	Containment float64 `json:"containment"`
+
+	// SemiMajorAxis Half the length of the ellipse.
+	SemiMajorAxis float64 `json:"semiMajorAxis"`
+
+	// SemiMinorAxis Half the width of the ellipse.
+	SemiMinorAxis float64 `json:"semiMinorAxis"`
+}
+
 // StyleHistoryPoint defines model for StyleHistoryPoint.
 type StyleHistoryPoint struct {
 	// Date Month-end the scores are from.
@@ -1908,6 +1981,41 @@ type StyleHistoryPoint struct {
 
 // StyleLabel A stock is value below a styleScore of 100 and growth above 200; a fund or portfolio is value below 125 and growth above 175.
 type StyleLabel string
+
+// StyleRequest defines model for StyleRequest.
+type StyleRequest struct {
+	// Expand Break ETFs and mutual funds out into what they hold.
+	Expand     *bool                  `json:"expand,omitempty"`
+	Securities []StyleRequestSecurity `json:"securities"`
+
+	// Top Maximum number of securities to list, by weight; `$CASH` is then left out. Numbers outside [1, 50] are clamped silently. Without it every security is listed, or the top 50 with `expand`.
+	Top *int `json:"top,omitempty"`
+}
+
+// StyleRequestSecurity A security named by `compositeFigi` or, without it, by `ticker`.
+type StyleRequestSecurity struct {
+	CompositeFigi *string `json:"compositeFigi,omitempty"`
+
+	// Ticker Ticker of an active security, or `$CASH`.
+	Ticker *string `json:"ticker,omitempty"`
+
+	// Weight In any unit, such as a percentage or a market value. Negative for a short position. The weights must add up to more than 0.
+	Weight float64 `json:"weight"`
+}
+
+// StyleResponse defines model for StyleResponse.
+type StyleResponse struct {
+	Centroid StyleBoxPosition `json:"centroid"`
+
+	// Ellipse Null when the scored holdings are too few, or too much alike, to form an ellipse.
+	Ellipse *StyleEllipse `json:"ellipse"`
+
+	// ScoresDate Month-end the scores are from. Null when pv-data has calculated none.
+	ScoresDate *openapi_types.Date `json:"scoresDate"`
+
+	// Securities By weight descending.
+	Securities []SecurityStyle `json:"securities"`
+}
 
 // TargetAllocationItem defines model for TargetAllocationItem.
 type TargetAllocationItem struct {
@@ -2012,6 +2120,9 @@ type TreasuryYieldObservation struct {
 	// Value Yield as a fraction; 0.0484 means 4.84%.
 	Value float64 `json:"value"`
 }
+
+// ExpandFunds defines model for ExpandFunds.
+type ExpandFunds = bool
 
 // FundFeesCompositeFigi defines model for FundFeesCompositeFigi.
 type FundFeesCompositeFigi = string
@@ -2118,6 +2229,15 @@ type GetPortfolioSecurityReturnsParams struct {
 	Top *int `form:"top,omitempty" json:"top,omitempty"`
 }
 
+// GetPortfolioStyleParams defines parameters for GetPortfolioStyle.
+type GetPortfolioStyleParams struct {
+	// Expand Break ETFs and mutual funds out into what they hold.
+	Expand *ExpandFunds `form:"expand,omitempty" json:"expand,omitempty"`
+
+	// Top Maximum number of securities to list, by weight; `$CASH` is then left out. Numbers outside [1, 50] are clamped silently. Without it every holding is listed, or the top 50 with `expand`.
+	Top *int `form:"top,omitempty" json:"top,omitempty"`
+}
+
 // GetPortfolioTransactionsParams defines parameters for GetPortfolioTransactions.
 type GetPortfolioTransactionsParams struct {
 	// From Inclusive start date (YYYY-MM-DD).
@@ -2145,6 +2265,12 @@ type SearchSecuritiesParams struct {
 
 // GetSecurityAnalyticsParams defines parameters for GetSecurityAnalytics.
 type GetSecurityAnalyticsParams struct {
+	// Expand Break ETFs and mutual funds out into what they hold.
+	Expand *ExpandFunds `form:"expand,omitempty" json:"expand,omitempty"`
+
+	// Top Maximum number of holdings to list with `expand`, by weight. Numbers outside [1, 50] are clamped silently.
+	Top *int `form:"top,omitempty" json:"top,omitempty"`
+
 	// Series Comma-separated series names to return. Defaults to all. Names with no data are left out.
 	Series *string `form:"series,omitempty" json:"series,omitempty"`
 
@@ -2199,3 +2325,6 @@ type UpgradePortfolioStrategyJSONRequestBody UpgradePortfolioStrategyJSONBody
 
 // GetFundFeesJSONRequestBody defines body for GetFundFees for application/json ContentType.
 type GetFundFeesJSONRequestBody = FundFeesRequest
+
+// GetStyleJSONRequestBody defines body for GetStyle for application/json ContentType.
+type GetStyleJSONRequestBody = StyleRequest

@@ -42,7 +42,7 @@ func (h *Handler) WithSnapshotsDir(dir string) *Handler {
 }
 
 // WithSecurityNames wires the lookup that names target-allocation items and
-// the securities in security returns and style boxes. Without it every name is null.
+// the securities in security returns. Without it every name is null.
 func (h *Handler) WithSecurityNames(namer SecurityNamer) *Handler {
 	h.securityNames = namer
 	return h
