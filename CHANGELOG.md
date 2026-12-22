@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /security/{compositeFigi}/prices` and `POST /security/prices` return
+  the daily price history of one security or a batch.
+
 ## [3.12.0] - 2026-12-20
 
 ### Added

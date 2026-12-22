@@ -227,6 +227,42 @@ func (e PortfolioStatus) Valid() bool {
 	}
 }
 
+// Defines values for PriceField.
+const (
+	PriceFieldAdjClose    PriceField = "adjClose"
+	PriceFieldClose       PriceField = "close"
+	PriceFieldDividend    PriceField = "dividend"
+	PriceFieldHigh        PriceField = "high"
+	PriceFieldLow         PriceField = "low"
+	PriceFieldOpen        PriceField = "open"
+	PriceFieldSplitFactor PriceField = "splitFactor"
+	PriceFieldVolume      PriceField = "volume"
+)
+
+// Valid indicates whether the value is a known member of the PriceField enum.
+func (e PriceField) Valid() bool {
+	switch e {
+	case PriceFieldAdjClose:
+		return true
+	case PriceFieldClose:
+		return true
+	case PriceFieldDividend:
+		return true
+	case PriceFieldHigh:
+		return true
+	case PriceFieldLow:
+		return true
+	case PriceFieldOpen:
+		return true
+	case PriceFieldSplitFactor:
+		return true
+	case PriceFieldVolume:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RecalculatingResponseStatus.
 const (
 	RecalculatingResponseStatusRecalculating RecalculatingResponseStatus = "recalculating"
@@ -284,6 +320,27 @@ func (e RunStatus) Valid() bool {
 	case RunStatusRunning:
 		return true
 	case RunStatusSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecurityPricesStatus.
+const (
+	SecurityPricesFound   SecurityPricesStatus = "prices"
+	SecurityPricesNoData  SecurityPricesStatus = "noData"
+	SecurityPricesUnknown SecurityPricesStatus = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the SecurityPricesStatus enum.
+func (e SecurityPricesStatus) Valid() bool {
+	switch e {
+	case SecurityPricesFound:
+		return true
+	case SecurityPricesNoData:
+		return true
+	case SecurityPricesUnknown:
 		return true
 	default:
 		return false
@@ -832,6 +889,34 @@ type ConstituentAnalytics struct {
 
 	// Weight Fraction of the fund, directly and through funds it holds. Negative for a short position.
 	Weight float64 `json:"weight"`
+}
+
+// DailyPrice One trading day, with every requested field. Fields that were not requested are left out.
+type DailyPrice struct {
+	// AdjClose Closing price adjusted for splits and dividends; use it to compare prices across days. A new split or dividend changes every earlier value, so do not append new values to stored ones.
+	AdjClose *float64 `json:"adjClose,omitempty"`
+
+	// Close Closing price as traded, not adjusted.
+	Close *float64           `json:"close,omitempty"`
+	Date  openapi_types.Date `json:"date"`
+
+	// Dividend Cash dividend per share with this ex-date; 0 when there is none.
+	Dividend *float64 `json:"dividend,omitempty"`
+
+	// High Highest price as traded, not adjusted.
+	High *float64 `json:"high,omitempty"`
+
+	// Low Lowest price as traded, not adjusted.
+	Low *float64 `json:"low,omitempty"`
+
+	// Open Opening price as traded, not adjusted.
+	Open *float64 `json:"open,omitempty"`
+
+	// SplitFactor Shares held after a split for each share before it; 1 when there is no split.
+	SplitFactor *float64 `json:"splitFactor,omitempty"`
+
+	// Volume Shares traded.
+	Volume *int64 `json:"volume,omitempty"`
 }
 
 // Device defines model for Device.
@@ -1692,6 +1777,9 @@ type PredictionResponse struct {
 	Transactions []PredictedTransaction `json:"transactions"`
 }
 
+// PriceField A field of `DailyPrice` that a request can ask for.
+type PriceField string
+
 // Problem RFC 7807 Problem Details.
 type Problem struct {
 	// Detail Human-readable explanation specific to this occurrence.
@@ -1797,6 +1885,35 @@ type SecurityMonthlyReturns struct {
 	Returns []MonthlyReturn `json:"returns"`
 	Ticker  string          `json:"ticker"`
 }
+
+// SecurityPrices defines model for SecurityPrices.
+type SecurityPrices struct {
+	CompositeFigi string `json:"compositeFigi"`
+
+	// Prices Oldest first. Empty unless `status` is `prices`.
+	Prices []DailyPrice `json:"prices"`
+
+	// Status `prices`: `prices` holds at least one day. `noData`: pv-data knows the security but has no prices for it in the requested range. `unknown`: pv-data does not know this FIGI.
+	Status SecurityPricesStatus `json:"status"`
+}
+
+// SecurityPricesRequest defines model for SecurityPricesRequest.
+type SecurityPricesRequest struct {
+	// Fields Fields to return for each day. `date` is always returned. Empty means the default.
+	Fields *[]PriceField `json:"fields,omitempty"`
+
+	// Figis Composite FIGIs to look up. Duplicates are returned once.
+	Figis []string `json:"figis"`
+
+	// From First date to return, inclusive. Defaults to one year before `to`.
+	From *openapi_types.Date `json:"from,omitempty"`
+
+	// To Last date to return, inclusive. Defaults to today in New York.
+	To *openapi_types.Date `json:"to,omitempty"`
+}
+
+// SecurityPricesStatus `prices`: `prices` holds at least one day. `noData`: pv-data knows the security but has no prices for it in the requested range. `unknown`: pv-data does not know this FIGI.
+type SecurityPricesStatus string
 
 // SecurityStyle defines model for SecurityStyle.
 type SecurityStyle struct {
@@ -2293,6 +2410,18 @@ type GetSecurityFeesHistoryParams struct {
 	AsOf *openapi_types.Date `form:"asOf,omitempty" json:"asOf,omitempty"`
 }
 
+// GetSecurityPricesParams defines parameters for GetSecurityPrices.
+type GetSecurityPricesParams struct {
+	// From First date to return (YYYY-MM-DD), inclusive. Defaults to one year before `to`.
+	From *openapi_types.Date `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Last date to return (YYYY-MM-DD), inclusive. Defaults to today in New York.
+	To *openapi_types.Date `form:"to,omitempty" json:"to,omitempty"`
+
+	// Fields Comma-separated fields to return for each day. `date` is always returned.
+	Fields *[]PriceField `form:"fields,omitempty" json:"fields,omitempty"`
+}
+
 // DescribeStrategyParams defines parameters for DescribeStrategy.
 type DescribeStrategyParams struct {
 	// CloneUrl HTTPS GitHub clone URL.
@@ -2325,6 +2454,9 @@ type UpgradePortfolioStrategyJSONRequestBody UpgradePortfolioStrategyJSONBody
 
 // GetFundFeesJSONRequestBody defines body for GetFundFees for application/json ContentType.
 type GetFundFeesJSONRequestBody = FundFeesRequest
+
+// GetPricesJSONRequestBody defines body for GetPrices for application/json ContentType.
+type GetPricesJSONRequestBody = SecurityPricesRequest
 
 // GetStyleJSONRequestBody defines body for GetStyle for application/json ContentType.
 type GetStyleJSONRequestBody = StyleRequest
