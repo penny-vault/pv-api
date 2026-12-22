@@ -136,6 +136,12 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 	}
 	RegisterFundFeeRoutes(protected, fundFeeReader, time.Now)
 
+	var priceReader PriceReader
+	if conf.PVDataPool != nil {
+		priceReader = PVDataPrices{Pool: conf.PVDataPool}
+	}
+	RegisterPriceRoutes(protected, priceReader, time.Now)
+
 	var analyticsReader SecurityAnalyticsReader
 	if conf.PVDataPool != nil {
 		analyticsReader = PVDataAnalytics{Pool: conf.PVDataPool}

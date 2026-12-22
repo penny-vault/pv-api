@@ -1597,6 +1597,107 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /security/prices:
+    post:
+      tags: [Securities]
+      operationId: getPrices
+      summary: Daily price history for a batch of securities
+      description: >
+        Returns the end-of-day prices of each requested security from `from`
+        to `to`. Days without a row are left out, never filled in, so the
+        securities' series can have different dates; join them on `date`.
+        Delisted securities are included. A security without prices is
+        reported through `status`, and does not fail the request.
+
+
+        A request that matches more than 100,000 daily rows over all its
+        securities responds 422; ask for fewer securities or a shorter range.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityPricesRequest'
+      responses:
+        '200':
+          description: One entry per distinct requested FIGI, in request order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SecurityPrices'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /security/{compositeFigi}/prices:
+    get:
+      tags: [Securities]
+      operationId: getSecurityPrices
+      summary: Daily price history for one security
+      description: >
+        Returns the security's end-of-day prices from `from` to `to`. Days
+        without a row are left out, never filled in. The answer is the entry
+        `POST /security/prices` gives for this FIGI; a security without
+        prices is reported through `status`, not a 404.
+      parameters:
+        - $ref: '#/components/parameters/FundFeesCompositeFigi'
+        - name: from
+          in: query
+          required: false
+          description: First date to return (YYYY-MM-DD), inclusive. Defaults to one year before `to`.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Last date to return (YYYY-MM-DD), inclusive. Defaults to today in New York.
+          schema:
+            type: string
+            format: date
+        - name: fields
+          in: query
+          required: false
+          description: Comma-separated fields to return for each day. `date` is always returned.
+          style: form
+          explode: false
+          schema:
+            type: array
+            default: [close, adjClose]
+            items:
+              $ref: '#/components/schemas/PriceField'
+          example: [open, high, low, close, volume]
+      responses:
+        '200':
+          description: The security's price entry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityPrices'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /security/{compositeFigi}/analytics:
     get:
       tags: [Securities]
@@ -3576,6 +3677,121 @@ components:
           type: string
           nullable: true
           description: SEC class identifier.
+
+    PriceField:
+      type: string
+      enum: [open, high, low, close, adjClose, volume, dividend, splitFactor]
+      x-enum-varnames:
+        - PriceFieldOpen
+        - PriceFieldHigh
+        - PriceFieldLow
+        - PriceFieldClose
+        - PriceFieldAdjClose
+        - PriceFieldVolume
+        - PriceFieldDividend
+        - PriceFieldSplitFactor
+      description: A field of `DailyPrice` that a request can ask for.
+
+    SecurityPricesRequest:
+      type: object
+      required: [figis]
+      properties:
+        figis:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Composite FIGIs to look up. Duplicates are returned once.
+          items:
+            type: string
+            example: BBG000BDTBL9
+        from:
+          type: string
+          format: date
+          description: First date to return, inclusive. Defaults to one year before `to`.
+        to:
+          type: string
+          format: date
+          description: Last date to return, inclusive. Defaults to today in New York.
+        fields:
+          type: array
+          default: [close, adjClose]
+          description: Fields to return for each day. `date` is always returned. Empty means the default.
+          items:
+            $ref: '#/components/schemas/PriceField'
+
+    SecurityPricesStatus:
+      type: string
+      enum: [prices, noData, unknown]
+      x-enum-varnames:
+        - SecurityPricesFound
+        - SecurityPricesNoData
+        - SecurityPricesUnknown
+      description: >
+        `prices`: `prices` holds at least one day.
+        `noData`: pv-data knows the security but has no prices for it in the
+        requested range.
+        `unknown`: pv-data does not know this FIGI.
+
+    SecurityPrices:
+      type: object
+      required: [compositeFigi, status, prices]
+      properties:
+        compositeFigi:
+          type: string
+          example: BBG000BDTBL9
+        status:
+          $ref: '#/components/schemas/SecurityPricesStatus'
+        prices:
+          type: array
+          description: Oldest first. Empty unless `status` is `prices`.
+          items:
+            $ref: '#/components/schemas/DailyPrice'
+
+    DailyPrice:
+      type: object
+      required: [date]
+      description: >
+        One trading day, with every requested field. Fields that were not
+        requested are left out.
+      properties:
+        date:
+          type: string
+          format: date
+        open:
+          type: number
+          format: double
+          description: Opening price as traded, not adjusted.
+        high:
+          type: number
+          format: double
+          description: Highest price as traded, not adjusted.
+        low:
+          type: number
+          format: double
+          description: Lowest price as traded, not adjusted.
+        close:
+          type: number
+          format: double
+          description: Closing price as traded, not adjusted.
+        adjClose:
+          type: number
+          format: double
+          description: >
+            Closing price adjusted for splits and dividends; use it to compare
+            prices across days. A new split or dividend changes every earlier
+            value, so do not append new values to stored ones.
+        volume:
+          type: integer
+          format: int64
+          description: Shares traded.
+        dividend:
+          type: number
+          format: double
+          description: Cash dividend per share with this ex-date; 0 when there is none.
+        splitFactor:
+          type: number
+          format: double
+          description: Shares held after a split for each share before it; 1 when there is no split.
 
     MarketGroupSummary:
       type: object

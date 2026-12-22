@@ -192,7 +192,7 @@ func RegisterFundFeeRoutes(r fiber.Router, reader FundFeeReader, today func() ti
 		if err := sonic.Unmarshal(c.Body(), &request); err != nil {
 			return WriteProblemWithDetail(c, ErrInvalidParams, fmt.Sprintf("body is not valid JSON: %v", err))
 		}
-		figis, err := distinctFigis(request.Figis)
+		figis, err := distinctFigis(request.Figis, maxFundFeesFigis)
 		if err != nil {
 			return WriteProblemWithDetail(c, ErrInvalidParams, err.Error())
 		}
@@ -267,19 +267,20 @@ func lookupFundFees(ctx context.Context, reader FundFeeReader, figis []string, a
 
 var (
 	errNoFigis      = errors.New("figis must hold at least one FIGI")
-	errTooManyFigis = fmt.Errorf("figis must hold at most %d FIGIs", maxFundFeesFigis)
+	errTooManyFigis = errors.New("figis holds too many FIGIs")
 	errEmptyFigi    = errors.New("figis must not contain an empty FIGI")
 	errBadAsOf      = errors.New("asOf must be a date in YYYY-MM-DD form")
 )
 
 // distinctFigis trims the requested FIGIs and drops repeats, keeping the
-// first occurrence's position.
-func distinctFigis(requested []string) ([]string, error) {
+// first occurrence's position. More than limit FIGIs, repeats included, is an
+// error.
+func distinctFigis(requested []string, limit int) ([]string, error) {
 	if len(requested) == 0 {
 		return nil, errNoFigis
 	}
-	if len(requested) > maxFundFeesFigis {
-		return nil, errTooManyFigis
+	if len(requested) > limit {
+		return nil, fmt.Errorf("%w: at most %d are allowed", errTooManyFigis, limit)
 	}
 	seen := make(map[string]bool, len(requested))
 	figis := make([]string, 0, len(requested))
