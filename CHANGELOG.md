@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-12-22
+
 ### Added
 - `GET /security/{compositeFigi}/prices` and `POST /security/prices` return
   the daily price history of one security or a batch.
@@ -371,7 +373,8 @@ nothing from 0.1.0 carries forward; treat this as a new product.
 ### Added
 - Tests for postgresql schema and functions
 
-[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.12.0...HEAD
+[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.13.0...HEAD
+[3.13.0]: https://github.com/penny-vault/pv-api/compare/v3.12.0...v3.13.0
 [3.12.0]: https://github.com/penny-vault/pv-api/compare/v3.11.0...v3.12.0
 [3.11.0]: https://github.com/penny-vault/pv-api/compare/v3.10.0...v3.11.0
 [3.10.0]: https://github.com/penny-vault/pv-api/compare/v3.9.0...v3.10.0
