@@ -31,7 +31,7 @@ tags:
   - name: Notifications
     description: Push-notification preferences for a portfolio
   - name: Markets
-    description: Calendar-year total returns of asset classes and their parts
+    description: Market hours, and calendar-year total returns of asset classes and their parts
 
 paths:
   /portfolios:
@@ -1764,6 +1764,58 @@ paths:
           $ref: '#/components/responses/ServerError'
         '501':
           description: No pv-data database is configured, or it does not publish analytics yet.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /market-hours:
+    get:
+      tags: [Markets]
+      operationId: getMarketHours
+      summary: U.S. stock market hours
+      description: >
+        Returns whether the U.S. stock market (NYSE and Nasdaq) is open now,
+        when it next opens and closes, and the regular session of every
+        calendar day from `from` to `to`, weekends and holidays included.
+        Early closes are accounted for. Pre-market and after-hours trading
+        are not.
+
+
+        Holidays are published only about a year ahead. Outside
+        `holidaysKnown`, every weekday is reported as a normal trading day.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: First date to return (YYYY-MM-DD), inclusive. Defaults to today in New York.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: >
+            Last date to return (YYYY-MM-DD), inclusive. Defaults to six days
+            after `from`. The range can hold at most 366 days.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The market's current state and its sessions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketHours'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
           content:
             application/problem+json:
               schema:
@@ -3792,6 +3844,80 @@ components:
           type: number
           format: double
           description: Shares held after a split for each share before it; 1 when there is no split.
+
+    MarketHours:
+      type: object
+      required: [asOf, isOpen, nextOpen, nextClose, timezone, holidaysKnown, days]
+      properties:
+        asOf:
+          type: string
+          format: date-time
+          description: The server time `isOpen`, `nextOpen` and `nextClose` were computed at.
+        isOpen:
+          type: boolean
+          description: Whether the regular session is in progress. False from the moment of the close.
+        nextOpen:
+          type: string
+          format: date-time
+          description: The first open after `asOf`. While the market is open, this is the next session's.
+        nextClose:
+          type: string
+          format: date-time
+          description: The first close after `asOf`. While the market is open, this is the current session's.
+        timezone:
+          type: string
+          description: The exchange's IANA time zone, which every `date` is in.
+          example: America/New_York
+        holidaysKnown:
+          type: object
+          description: The dates of the first and last holidays on record.
+          required: [from, to]
+          properties:
+            from:
+              type: string
+              format: date
+            to:
+              type: string
+              format: date
+        days:
+          type: array
+          description: Every calendar day in the requested range, oldest first.
+          items:
+            $ref: '#/components/schemas/MarketDay'
+
+    MarketDayStatus:
+      type: string
+      enum: [open, earlyClose, closed]
+      x-enum-varnames: [MarketDayOpen, MarketDayEarlyClose, MarketDayClosed]
+      description: >
+        `open`: a full session.
+        `earlyClose`: a session that closes early.
+        `closed`: no session, for a weekend or a holiday.
+
+    MarketDay:
+      type: object
+      required: [date, status, open, close, holiday]
+      properties:
+        date:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/MarketDayStatus'
+        open:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the session opens; null when the market is closed all day.
+        close:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the session closes; null when the market is closed all day.
+        holiday:
+          type: string
+          nullable: true
+          description: The holiday behind a closure or an early close; null on other days.
+          example: Thanksgiving Day
 
     MarketGroupSummary:
       type: object

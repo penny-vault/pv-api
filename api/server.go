@@ -124,36 +124,7 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 	}
 	protected := app.Group("/api/v3", auth)
 
-	var securitySearcher SecuritySearcher
-	if conf.PVDataPool != nil {
-		securitySearcher = PVDataSecurities{Pool: conf.PVDataPool}
-	}
-	RegisterSecurityRoutes(protected, securitySearcher)
-
-	var fundFeeReader FundFeeReader
-	if conf.PVDataPool != nil {
-		fundFeeReader = PVDataFundFees{Pool: conf.PVDataPool}
-	}
-	RegisterFundFeeRoutes(protected, fundFeeReader, time.Now)
-
-	var priceReader PriceReader
-	if conf.PVDataPool != nil {
-		priceReader = PVDataPrices{Pool: conf.PVDataPool}
-	}
-	RegisterPriceRoutes(protected, priceReader, time.Now)
-
-	var analyticsReader SecurityAnalyticsReader
-	if conf.PVDataPool != nil {
-		analyticsReader = PVDataAnalytics{Pool: conf.PVDataPool}
-	}
-	RegisterSecurityAnalyticsRoutes(protected, analyticsReader)
-	RegisterStyleRoutes(protected, analyticsReader)
-
-	marketRoutes := MarketRoutesConfig{Groups: MarketGroups, Now: time.Now}
-	if conf.PVDataPool != nil {
-		marketRoutes.Reader = PVDataMarkets{Pool: conf.PVDataPool}
-	}
-	RegisterMarketRoutes(protected, marketRoutes)
+	registerPVDataRoutes(protected, conf.PVDataPool)
 
 	if conf.Pool != nil {
 		portfolioStore := portfolio.NewPoolStore(conf.Pool)
@@ -207,6 +178,34 @@ func NewApp(ctx context.Context, conf Config) (*fiber.App, error) {
 	}
 
 	return app, nil
+}
+
+// registerPVDataRoutes mounts the endpoints that read the pv-data database.
+// With a nil pool their readers stay nil, and they respond 501.
+func registerPVDataRoutes(r fiber.Router, pool *pgxpool.Pool) {
+	var (
+		securitySearcher SecuritySearcher
+		fundFeeReader    FundFeeReader
+		priceReader      PriceReader
+		analyticsReader  SecurityAnalyticsReader
+		marketReader     MarketDataReader
+		holidayReader    MarketHolidayReader
+	)
+	if pool != nil {
+		securitySearcher = PVDataSecurities{Pool: pool}
+		fundFeeReader = PVDataFundFees{Pool: pool}
+		priceReader = PVDataPrices{Pool: pool}
+		analyticsReader = PVDataAnalytics{Pool: pool}
+		marketReader = PVDataMarkets{Pool: pool}
+		holidayReader = PVDataMarketHolidays{Pool: pool}
+	}
+	RegisterSecurityRoutes(r, securitySearcher)
+	RegisterFundFeeRoutes(r, fundFeeReader, time.Now)
+	RegisterPriceRoutes(r, priceReader, time.Now)
+	RegisterSecurityAnalyticsRoutes(r, analyticsReader)
+	RegisterStyleRoutes(r, analyticsReader)
+	RegisterMarketRoutes(r, MarketRoutesConfig{Groups: MarketGroups, Reader: marketReader, Now: time.Now})
+	RegisterMarketHoursRoutes(r, holidayReader, time.Now)
 }
 
 // hostStatRunner adapts backtest.HostRunner to strategy.StatRunner.
