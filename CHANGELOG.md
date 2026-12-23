@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.0] - 2026-12-23
+
 ### Added
 - `GET /market-hours` returns whether the U.S. stock market is open, when it
   next opens and closes, and each day's session, holidays and early closes
@@ -378,7 +380,8 @@ nothing from 0.1.0 carries forward; treat this as a new product.
 ### Added
 - Tests for postgresql schema and functions
 
-[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.13.0...HEAD
+[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.14.0...HEAD
+[3.14.0]: https://github.com/penny-vault/pv-api/compare/v3.13.0...v3.14.0
 [3.13.0]: https://github.com/penny-vault/pv-api/compare/v3.12.0...v3.13.0
 [3.12.0]: https://github.com/penny-vault/pv-api/compare/v3.11.0...v3.12.0
 [3.11.0]: https://github.com/penny-vault/pv-api/compare/v3.10.0...v3.11.0
