@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /market-hours` returns whether the U.S. stock market is open, when it
+  next opens and closes, and each day's session, holidays and early closes
+  included.
+
 ## [3.13.0] - 2026-12-22
 
 ### Added

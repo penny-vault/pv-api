@@ -167,6 +167,27 @@ func (e HoldingsImpactPeriodPeriod) Valid() bool {
 	}
 }
 
+// Defines values for MarketDayStatus.
+const (
+	MarketDayClosed     MarketDayStatus = "closed"
+	MarketDayEarlyClose MarketDayStatus = "earlyClose"
+	MarketDayOpen       MarketDayStatus = "open"
+)
+
+// Valid indicates whether the value is a known member of the MarketDayStatus enum.
+func (e MarketDayStatus) Valid() bool {
+	switch e {
+	case MarketDayClosed:
+		return true
+	case MarketDayEarlyClose:
+		return true
+	case MarketDayOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MarketPeriodKind.
 const (
 	MarketPeriodCalendarYear MarketPeriodKind = "year"
@@ -1171,6 +1192,25 @@ type HoldingsResponse struct {
 	TotalMarketValue float64            `json:"totalMarketValue"`
 }
 
+// MarketDay defines model for MarketDay.
+type MarketDay struct {
+	// Close When the session closes; null when the market is closed all day.
+	Close *time.Time         `json:"close"`
+	Date  openapi_types.Date `json:"date"`
+
+	// Holiday The holiday behind a closure or an early close; null on other days.
+	Holiday *string `json:"holiday"`
+
+	// Open When the session opens; null when the market is closed all day.
+	Open *time.Time `json:"open"`
+
+	// Status `open`: a full session. `earlyClose`: a session that closes early. `closed`: no session, for a weekend or a holiday.
+	Status MarketDayStatus `json:"status"`
+}
+
+// MarketDayStatus `open`: a full session. `earlyClose`: a session that closes early. `closed`: no session, for a weekend or a holiday.
+type MarketDayStatus string
+
 // MarketGroupReturns defines model for MarketGroupReturns.
 type MarketGroupReturns struct {
 	// AsOf The most recent close used; null when the group has no closes.
@@ -1198,6 +1238,33 @@ type MarketGroupSummary struct {
 		Group  string `json:"group"`
 		Member string `json:"member"`
 	} `json:"openedFrom"`
+}
+
+// MarketHours defines model for MarketHours.
+type MarketHours struct {
+	// AsOf The server time `isOpen`, `nextOpen` and `nextClose` were computed at.
+	AsOf time.Time `json:"asOf"`
+
+	// Days Every calendar day in the requested range, oldest first.
+	Days []MarketDay `json:"days"`
+
+	// HolidaysKnown The dates of the first and last holidays on record.
+	HolidaysKnown struct {
+		From openapi_types.Date `json:"from"`
+		To   openapi_types.Date `json:"to"`
+	} `json:"holidaysKnown"`
+
+	// IsOpen Whether the regular session is in progress. False from the moment of the close.
+	IsOpen bool `json:"isOpen"`
+
+	// NextClose The first close after `asOf`. While the market is open, this is the current session's.
+	NextClose time.Time `json:"nextClose"`
+
+	// NextOpen The first open after `asOf`. While the market is open, this is the next session's.
+	NextOpen time.Time `json:"nextOpen"`
+
+	// Timezone The exchange's IANA time zone, which every `date` is in.
+	Timezone string `json:"timezone"`
 }
 
 // MarketMember defines model for MarketMember.
@@ -2274,6 +2341,15 @@ type Unauthorized = Problem
 
 // UnprocessableEntity RFC 7807 Problem Details.
 type UnprocessableEntity = Problem
+
+// GetMarketHoursParams defines parameters for GetMarketHours.
+type GetMarketHoursParams struct {
+	// From First date to return (YYYY-MM-DD), inclusive. Defaults to today in New York.
+	From *openapi_types.Date `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Last date to return (YYYY-MM-DD), inclusive. Defaults to six days after `from`. The range can hold at most 366 days.
+	To *openapi_types.Date `form:"to,omitempty" json:"to,omitempty"`
+}
 
 // GetMarketGroupReturnsParams defines parameters for GetMarketGroupReturns.
 type GetMarketGroupReturnsParams struct {
