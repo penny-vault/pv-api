@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.0] - 2027-01-01
+
 ### Added
 - `GET /indicators` lists consumer price indexes for food, utilities,
   transportation and other categories, with each one's latest value, 12-month
@@ -386,7 +388,8 @@ nothing from 0.1.0 carries forward; treat this as a new product.
 ### Added
 - Tests for postgresql schema and functions
 
-[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.14.0...HEAD
+[Unreleased]: https://github.com/penny-vault/pv-api/compare/v3.15.0...HEAD
+[3.15.0]: https://github.com/penny-vault/pv-api/compare/v3.14.0...v3.15.0
 [3.14.0]: https://github.com/penny-vault/pv-api/compare/v3.13.0...v3.14.0
 [3.13.0]: https://github.com/penny-vault/pv-api/compare/v3.12.0...v3.13.0
 [3.12.0]: https://github.com/penny-vault/pv-api/compare/v3.11.0...v3.12.0
