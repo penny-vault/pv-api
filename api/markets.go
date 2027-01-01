@@ -22,14 +22,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
-	"golang.org/x/sync/singleflight"
 
 	"github.com/penny-vault/pv-api/eod"
 	"github.com/penny-vault/pv-api/marketcal"
@@ -49,30 +47,18 @@ const (
 	// lateMarketDataRetry is how long figures are cached when the day's
 	// closes should have been loaded but are not there yet.
 	lateMarketDataRetry = 15 * time.Minute
-	// marketLoadTimeout bounds one load of a group's prices. The load is
-	// shared by every request waiting on it, so it does not follow any one
-	// request's context.
-	marketLoadTimeout = 2 * time.Minute
 	// treasury10YearSeries is FRED's 10-year Treasury constant-maturity yield.
 	treasury10YearSeries = "DGS10"
 	// marketCalendarProbe bounds the day-by-day search for a trading day.
 	marketCalendarProbe = 15
 )
 
-// IndicatorObservation is one value of an economic indicator series.
-type IndicatorObservation struct {
-	Date  time.Time
-	Value float64
-}
-
 // MarketDataReader loads what the Markets endpoints compute from.
 type MarketDataReader interface {
 	// DailyCloses returns, for each FIGI with rows, every row dated on or
 	// after from, oldest first.
 	DailyCloses(ctx context.Context, figis []string, from time.Time) (map[string][]eod.DailyClose, error)
-	// IndicatorSeries returns every observation of series dated on or after
-	// from, oldest first.
-	IndicatorSeries(ctx context.Context, series string, from time.Time) ([]IndicatorObservation, error)
+	IndicatorReader
 }
 
 // PVDataMarkets reads the eod and economic_indicators views of a pv-data
@@ -119,7 +105,7 @@ func (m PVDataMarkets) DailyCloses(ctx context.Context, figis []string, from tim
 	return closesByFigi, nil
 }
 
-// IndicatorSeries implements MarketDataReader.
+// IndicatorSeries implements IndicatorReader.
 func (m PVDataMarkets) IndicatorSeries(ctx context.Context, series string, from time.Time) ([]IndicatorObservation, error) {
 	rows, err := m.Pool.Query(ctx, marketIndicatorSQL, series, from)
 	if err != nil {
@@ -153,11 +139,9 @@ func RegisterMarketRoutes(r fiber.Router, conf MarketRoutesConfig) {
 		groupsByID[group.ID] = group
 	}
 	summaries := marketGroupSummaries(conf.Groups)
-	cache := &marketReturnsCache{
-		reader:  conf.Reader,
-		now:     conf.Now,
-		entries: make(map[string]cachedMarketReturns, len(conf.Groups)),
-	}
+	// Each group is cached with the maximum history, until pv-data's next
+	// daily load.
+	cache := newRefreshCache[openapi.MarketGroupReturns](conf.Now)
 
 	r.Get("/markets", func(c fiber.Ctx) error {
 		return c.JSON(summaries)
@@ -183,13 +167,22 @@ func RegisterMarketRoutes(r fiber.Router, conf MarketRoutesConfig) {
 			years = parsed
 		}
 
-		cached, err := cache.get(c.Context(), group)
+		cached, err := cache.get(c.Context(), group.ID, func(ctx context.Context, now time.Time) (cachedValue[openapi.MarketGroupReturns], error) {
+			returns, err := loadMarketReturns(ctx, conf.Reader, group, now)
+			if err != nil {
+				return cachedValue[openapi.MarketGroupReturns]{}, err
+			}
+			var asOf *time.Time
+			if returns.AsOf != nil {
+				asOf = &returns.AsOf.Time
+			}
+			return cachedValue[openapi.MarketGroupReturns]{value: returns, expires: marketCacheExpiry(now, asOf)}, nil
+		})
 		if err != nil {
 			return WriteProblem(c, err)
 		}
-		maxAge := max(int(math.Ceil(cached.expires.Sub(conf.Now()).Seconds())), 0)
-		c.Set(fiber.HeaderCacheControl, fmt.Sprintf("private, max-age=%d", maxAge))
-		return c.JSON(lastMarketYears(cached.returns, years))
+		setCacheUntil(c, cached.expires, conf.Now())
+		return c.JSON(lastMarketYears(cached.value, years))
 	})
 }
 
@@ -220,54 +213,6 @@ func lastMarketYears(returns openapi.MarketGroupReturns, years int) openapi.Mark
 		returns.Periods = returns.Periods[drop:]
 	}
 	return returns
-}
-
-// cachedMarketReturns is a group's figures and when they may change.
-type cachedMarketReturns struct {
-	returns openapi.MarketGroupReturns
-	expires time.Time
-}
-
-// marketReturnsCache holds each group's figures, for the maximum history,
-// until pv-data's next daily load. Concurrent misses share one load.
-type marketReturnsCache struct {
-	reader  MarketDataReader
-	now     func() time.Time
-	mu      sync.Mutex
-	entries map[string]cachedMarketReturns
-	loads   singleflight.Group
-}
-
-func (cache *marketReturnsCache) get(ctx context.Context, group MarketGroup) (cachedMarketReturns, error) {
-	cache.mu.Lock()
-	entry, found := cache.entries[group.ID]
-	cache.mu.Unlock()
-	if found && cache.now().Before(entry.expires) {
-		return entry, nil
-	}
-
-	loaded, err, _ := cache.loads.Do(group.ID, func() (any, error) {
-		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), marketLoadTimeout)
-		defer cancel()
-		now := cache.now()
-		returns, err := loadMarketReturns(loadCtx, cache.reader, group, now)
-		if err != nil {
-			return cachedMarketReturns{}, err
-		}
-		var asOf *time.Time
-		if returns.AsOf != nil {
-			asOf = &returns.AsOf.Time
-		}
-		fresh := cachedMarketReturns{returns: returns, expires: marketCacheExpiry(now, asOf)}
-		cache.mu.Lock()
-		cache.entries[group.ID] = fresh
-		cache.mu.Unlock()
-		return fresh, nil
-	})
-	if err != nil {
-		return cachedMarketReturns{}, err
-	}
-	return loaded.(cachedMarketReturns), nil
 }
 
 // loadMarketReturns reads a group's prices, and the 10-year Treasury yield

@@ -167,6 +167,30 @@ func (e HoldingsImpactPeriodPeriod) Valid() bool {
 	}
 }
 
+// Defines values for IndicatorFrequency.
+const (
+	IndicatorDaily     IndicatorFrequency = "daily"
+	IndicatorMonthly   IndicatorFrequency = "monthly"
+	IndicatorQuarterly IndicatorFrequency = "quarterly"
+	IndicatorWeekly    IndicatorFrequency = "weekly"
+)
+
+// Valid indicates whether the value is a known member of the IndicatorFrequency enum.
+func (e IndicatorFrequency) Valid() bool {
+	switch e {
+	case IndicatorDaily:
+		return true
+	case IndicatorMonthly:
+		return true
+	case IndicatorQuarterly:
+		return true
+	case IndicatorWeekly:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MarketDayStatus.
 const (
 	MarketDayClosed     MarketDayStatus = "closed"
@@ -1190,6 +1214,74 @@ type HoldingsResponse struct {
 	Date             openapi_types.Date `json:"date"`
 	Items            []Holding          `json:"items"`
 	TotalMarketValue float64            `json:"totalMarketValue"`
+}
+
+// Indicator defines model for Indicator.
+type Indicator struct {
+	// Changes How much a price index has risen, as fractions: 0.029 means 2.9%. Months are matched by calendar month. A change is null when the index has no value for the month it compares with, such as October 2025, which was never published; null never means zero.
+	Changes *IndicatorChanges `json:"changes,omitempty"`
+
+	// Frequency How often the series has an observation.
+	Frequency IndicatorFrequency `json:"frequency"`
+
+	// LatestDate The date of the latest value; null when there are no observations. A monthly value is dated the first of the month it measures, not the day it was published.
+	LatestDate *openapi_types.Date `json:"latestDate"`
+
+	// LatestValue The most recent value; null when there are no observations.
+	LatestValue        *float64 `json:"latestValue"`
+	Name               string   `json:"name"`
+	SeasonallyAdjusted bool     `json:"seasonallyAdjusted"`
+
+	// Series The FRED series id.
+	Series string `json:"series"`
+
+	// Units What the values measure. Values are returned as published, so a series in percent has 4.84 for 4.84%.
+	Units string `json:"units"`
+}
+
+// IndicatorChanges How much a price index has risen, as fractions: 0.029 means 2.9%. Months are matched by calendar month. A change is null when the index has no value for the month it compares with, such as October 2025, which was never published; null never means zero.
+type IndicatorChanges struct {
+	// ThreeYearAverage Annualized change from the same month three years before `latestDate`.
+	ThreeYearAverage *float64 `json:"threeYearAverage"`
+
+	// TwelveMonth Change from the same month one year before `latestDate`.
+	TwelveMonth *float64 `json:"twelveMonth"`
+}
+
+// IndicatorFrequency How often the series has an observation.
+type IndicatorFrequency string
+
+// IndicatorHistory defines model for IndicatorHistory.
+type IndicatorHistory struct {
+	// Changes How much a price index has risen, as fractions: 0.029 means 2.9%. Months are matched by calendar month. A change is null when the index has no value for the month it compares with, such as October 2025, which was never published; null never means zero.
+	Changes *IndicatorChanges `json:"changes,omitempty"`
+
+	// Frequency How often the series has an observation.
+	Frequency IndicatorFrequency `json:"frequency"`
+
+	// LatestDate The date of the latest value; null when there are no observations. A monthly value is dated the first of the month it measures, not the day it was published.
+	LatestDate *openapi_types.Date `json:"latestDate"`
+
+	// LatestValue The most recent value; null when there are no observations.
+	LatestValue *float64 `json:"latestValue"`
+	Name        string   `json:"name"`
+
+	// Observations The observations in the requested range, oldest first. Missing months are left out.
+	Observations       []IndicatorObservation `json:"observations"`
+	SeasonallyAdjusted bool                   `json:"seasonallyAdjusted"`
+
+	// Series The FRED series id.
+	Series string `json:"series"`
+
+	// Units What the values measure. Values are returned as published, so a series in percent has 4.84 for 4.84%.
+	Units string `json:"units"`
+}
+
+// IndicatorObservation defines model for IndicatorObservation.
+type IndicatorObservation struct {
+	// Date For a monthly value, the first of the month it measures.
+	Date  openapi_types.Date `json:"date"`
+	Value float64            `json:"value"`
 }
 
 // MarketDay defines model for MarketDay.
@@ -2341,6 +2433,15 @@ type Unauthorized = Problem
 
 // UnprocessableEntity RFC 7807 Problem Details.
 type UnprocessableEntity = Problem
+
+// GetIndicatorParams defines parameters for GetIndicator.
+type GetIndicatorParams struct {
+	// From First date to return (YYYY-MM-DD), inclusive. Defaults to 10 years before `to`. A daily or weekly series returns at most 30 years in one request; a monthly or quarterly one has no maximum.
+	From *openapi_types.Date `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Last date to return (YYYY-MM-DD), inclusive. Defaults to today in New York.
+	To *openapi_types.Date `form:"to,omitempty" json:"to,omitempty"`
+}
 
 // GetMarketHoursParams defines parameters for GetMarketHours.
 type GetMarketHoursParams struct {
