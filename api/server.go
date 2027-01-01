@@ -58,7 +58,7 @@ type Config struct {
 	Auth              AuthConfig
 	Registry          RegistryConfig
 	Pool              *pgxpool.Pool        // optional: if set, real handlers mount; otherwise stubs
-	PVDataPool        *pgxpool.Pool        // optional: pv-data database; if nil, every endpoint that reads securities, markets or analytics from it returns 501
+	PVDataPool        *pgxpool.Pool        // optional: pv-data database; if nil, every endpoint that reads securities, markets, analytics or indicators from it returns 501
 	Dispatcher        portfolio.Dispatcher // optional: if nil, /runs POST returns 501
 	SnapshotOpener    portfolio.SnapshotOpener
 	SnapshotsDir      string // optional: enables snapshot dir cleanup on portfolio delete
@@ -190,6 +190,7 @@ func registerPVDataRoutes(r fiber.Router, pool *pgxpool.Pool) {
 		analyticsReader  SecurityAnalyticsReader
 		marketReader     MarketDataReader
 		holidayReader    MarketHolidayReader
+		indicatorReader  IndicatorReader
 	)
 	if pool != nil {
 		securitySearcher = PVDataSecurities{Pool: pool}
@@ -198,6 +199,7 @@ func registerPVDataRoutes(r fiber.Router, pool *pgxpool.Pool) {
 		analyticsReader = PVDataAnalytics{Pool: pool}
 		marketReader = PVDataMarkets{Pool: pool}
 		holidayReader = PVDataMarketHolidays{Pool: pool}
+		indicatorReader = PVDataMarkets{Pool: pool}
 	}
 	RegisterSecurityRoutes(r, securitySearcher)
 	RegisterFundFeeRoutes(r, fundFeeReader, time.Now)
@@ -206,6 +208,7 @@ func registerPVDataRoutes(r fiber.Router, pool *pgxpool.Pool) {
 	RegisterStyleRoutes(r, analyticsReader)
 	RegisterMarketRoutes(r, MarketRoutesConfig{Groups: MarketGroups, Reader: marketReader, Now: time.Now})
 	RegisterMarketHoursRoutes(r, holidayReader, time.Now)
+	RegisterIndicatorRoutes(r, IndicatorRoutesConfig{Indicators: Indicators, Reader: indicatorReader, Now: time.Now})
 }
 
 // hostStatRunner adapts backtest.HostRunner to strategy.StatRunner.

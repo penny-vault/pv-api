@@ -32,6 +32,8 @@ tags:
     description: Push-notification preferences for a portfolio
   - name: Markets
     description: Market hours, and calendar-year total returns of asset classes and their parts
+  - name: Indicators
+    description: Economic indicators, such as consumer price indexes and their inflation
 
 paths:
   /portfolios:
@@ -1894,6 +1896,110 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MarketGroupReturns'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /indicators:
+    get:
+      tags: [Indicators]
+      operationId: listIndicators
+      summary: List the economic indicators
+      description: >
+        Returns every indicator served, in display order, with its latest
+        value. Price indexes also have their 12-month change and 3-year
+        average change, so a yearly budget needs only this request.
+
+
+        An indicator pv-data has no observations for is still listed, with
+        null for its latest value, its date and its changes. `Cache-Control`
+        gives how long a response stays current.
+      responses:
+        '200':
+          description: Every indicator.
+          headers:
+            Cache-Control:
+              description: "`private, max-age=N`: seconds until the figures may change."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Indicator'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /indicators/{series}:
+    get:
+      tags: [Indicators]
+      operationId: getIndicator
+      summary: One economic indicator and its observations
+      description: >
+        Returns the same fields as `GET /indicators` for one series, plus its
+        observations from `from` to `to`. The range limits only
+        `observations`: the latest value and the changes always come from the
+        full history.
+
+
+        `Cache-Control` gives how long a response stays current.
+      parameters:
+        - name: series
+          in: path
+          required: true
+          description: The FRED series id, from `GET /indicators`.
+          schema:
+            type: string
+            example: CUUR0000SAF11
+        - name: from
+          in: query
+          required: false
+          description: >
+            First date to return (YYYY-MM-DD), inclusive. Defaults to 10 years
+            before `to`. A daily or weekly series returns at most 30 years in
+            one request; a monthly or quarterly one has no maximum.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Last date to return (YYYY-MM-DD), inclusive. Defaults to today in New York.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The indicator and its observations.
+          headers:
+            Cache-Control:
+              description: "`private, max-age=N`: seconds until the figures may change."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndicatorHistory'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -4075,6 +4181,96 @@ components:
           description: >
             Present only for `asset-classes`, and only when pv-data has a
             DGS10 value both in the year to date and before it.
+
+    IndicatorFrequency:
+      type: string
+      enum: [daily, weekly, monthly, quarterly]
+      x-enum-varnames: [IndicatorDaily, IndicatorWeekly, IndicatorMonthly, IndicatorQuarterly]
+      description: How often the series has an observation.
+
+    IndicatorChanges:
+      type: object
+      description: >
+        How much a price index has risen, as fractions: 0.029 means 2.9%.
+        Months are matched by calendar month. A change is null when the index
+        has no value for the month it compares with, such as October 2025,
+        which was never published; null never means zero.
+      required: [twelveMonth, threeYearAverage]
+      properties:
+        twelveMonth:
+          type: number
+          format: double
+          nullable: true
+          description: Change from the same month one year before `latestDate`.
+          example: 0.029
+        threeYearAverage:
+          type: number
+          format: double
+          nullable: true
+          description: Annualized change from the same month three years before `latestDate`.
+          example: 0.031
+
+    Indicator:
+      type: object
+      required: [series, name, units, frequency, seasonallyAdjusted, latestValue, latestDate]
+      properties:
+        series:
+          type: string
+          description: The FRED series id.
+          example: CUUR0000SAF11
+        name:
+          type: string
+          example: Food at home
+        units:
+          type: string
+          description: What the values measure. Values are returned as published, so a series in percent has 4.84 for 4.84%.
+          example: Index 1982-1984=100
+        frequency:
+          $ref: '#/components/schemas/IndicatorFrequency'
+        seasonallyAdjusted:
+          type: boolean
+        latestValue:
+          type: number
+          format: double
+          nullable: true
+          description: The most recent value; null when there are no observations.
+          example: 318.2
+        latestDate:
+          type: string
+          format: date
+          nullable: true
+          description: >
+            The date of the latest value; null when there are no observations.
+            A monthly value is dated the first of the month it measures, not
+            the day it was published.
+        changes:
+          $ref: '#/components/schemas/IndicatorChanges'
+          description: Present only for a price index, not for a series that is already a rate or percentage.
+
+    IndicatorObservation:
+      type: object
+      required: [date, value]
+      properties:
+        date:
+          type: string
+          format: date
+          description: For a monthly value, the first of the month it measures.
+        value:
+          type: number
+          format: double
+          example: 318.2
+
+    IndicatorHistory:
+      allOf:
+        - $ref: '#/components/schemas/Indicator'
+        - type: object
+          required: [observations]
+          properties:
+            observations:
+              type: array
+              description: The observations in the requested range, oldest first. Missing months are left out.
+              items:
+                $ref: '#/components/schemas/IndicatorObservation'
 
     AlertFrequency:
       type: string

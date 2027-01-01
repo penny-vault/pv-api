@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /indicators` lists consumer price indexes for food, utilities,
+  transportation and other categories, with each one's latest value, 12-month
+  change and 3-year average change; `GET /indicators/{series}` adds its
+  history.
+
 ## [3.14.0] - 2026-12-23
 
 ### Added
