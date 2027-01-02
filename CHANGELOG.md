@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `GET /wealth/percentiles` returns the net worth percentiles of U.S.
+  households overall, by age range and by occupation; `GET /wealth/history`
+  returns one group's percentiles in every survey since 1989.
+- `POST /wealth/rank` returns the percentile a net worth reaches among all
+  households, an age range or an occupation.
+
 ## [3.15.0] - 2027-01-01
 
 ### Added

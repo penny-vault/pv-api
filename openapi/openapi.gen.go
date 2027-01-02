@@ -515,6 +515,72 @@ func (e TransactionType) Valid() bool {
 	}
 }
 
+// Defines values for WealthGroupId.
+const (
+	WealthGroupAge35To44                        WealthGroupId = "age-35-44"
+	WealthGroupAge45To54                        WealthGroupId = "age-45-54"
+	WealthGroupAge55To64                        WealthGroupId = "age-55-64"
+	WealthGroupAge65To74                        WealthGroupId = "age-65-74"
+	WealthGroupAge75AndOver                     WealthGroupId = "age-75-and-over"
+	WealthGroupAgeUnder35                       WealthGroupId = "age-under-35"
+	WealthGroupAll                              WealthGroupId = "all"
+	WealthGroupOccupationManagerialProfessional WealthGroupId = "occupation-managerial-professional"
+	WealthGroupOccupationNotWorking             WealthGroupId = "occupation-not-working"
+	WealthGroupOccupationOther                  WealthGroupId = "occupation-other"
+	WealthGroupOccupationTechnicalSalesServices WealthGroupId = "occupation-technical-sales-services"
+)
+
+// Valid indicates whether the value is a known member of the WealthGroupId enum.
+func (e WealthGroupId) Valid() bool {
+	switch e {
+	case WealthGroupAge35To44:
+		return true
+	case WealthGroupAge45To54:
+		return true
+	case WealthGroupAge55To64:
+		return true
+	case WealthGroupAge65To74:
+		return true
+	case WealthGroupAge75AndOver:
+		return true
+	case WealthGroupAgeUnder35:
+		return true
+	case WealthGroupAll:
+		return true
+	case WealthGroupOccupationManagerialProfessional:
+		return true
+	case WealthGroupOccupationNotWorking:
+		return true
+	case WealthGroupOccupationOther:
+		return true
+	case WealthGroupOccupationTechnicalSalesServices:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WealthGroupType.
+const (
+	WealthGroupTypeAge        WealthGroupType = "age"
+	WealthGroupTypeAll        WealthGroupType = "all"
+	WealthGroupTypeOccupation WealthGroupType = "occupation"
+)
+
+// Valid indicates whether the value is a known member of the WealthGroupType enum.
+func (e WealthGroupType) Valid() bool {
+	switch e {
+	case WealthGroupTypeAge:
+		return true
+	case WealthGroupTypeAll:
+		return true
+	case WealthGroupTypeOccupation:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetPortfolioHoldingsImpactParamsTop1.
 const (
 	HoldingsImpactTopAll GetPortfolioHoldingsImpactParamsTop1 = "all"
@@ -2397,6 +2463,138 @@ type TreasuryYieldObservation struct {
 	Value float64 `json:"value"`
 }
 
+// WealthFigures defines model for WealthFigures.
+type WealthFigures struct {
+	// Families How many families of the group were surveyed.
+	Families int `json:"families"`
+
+	// Households How many United States households they represent.
+	Households int64 `json:"households"`
+
+	// MeanNetWorth The group's average net worth, in dollars of the survey year.
+	MeanNetWorth int64 `json:"meanNetWorth"`
+
+	// Percentiles Lowest first. A percentile with too few surveyed families to be reliable is left out, mostly at the ends of small groups.
+	Percentiles []WealthPercentile `json:"percentiles"`
+
+	// RealMeanNetWorth The group's average net worth, in dollars of `dollarYear`.
+	RealMeanNetWorth int64 `json:"realMeanNetWorth"`
+}
+
+// WealthGroup defines model for WealthGroup.
+type WealthGroup struct {
+	// Id A group of households: all of them, an age range, or an occupation. Both go by the survey's reference person.
+	Id   WealthGroupId   `json:"id"`
+	Name string          `json:"name"`
+	Type WealthGroupType `json:"type"`
+}
+
+// WealthGroupId A group of households: all of them, an age range, or an occupation. Both go by the survey's reference person.
+type WealthGroupId string
+
+// WealthGroupPercentiles defines model for WealthGroupPercentiles.
+type WealthGroupPercentiles struct {
+	// Families How many families of the group were surveyed.
+	Families int `json:"families"`
+
+	// Households How many United States households they represent.
+	Households int64 `json:"households"`
+
+	// Id A group of households: all of them, an age range, or an occupation. Both go by the survey's reference person.
+	Id WealthGroupId `json:"id"`
+
+	// MeanNetWorth The group's average net worth, in dollars of the survey year.
+	MeanNetWorth int64  `json:"meanNetWorth"`
+	Name         string `json:"name"`
+
+	// Percentiles Lowest first. A percentile with too few surveyed families to be reliable is left out, mostly at the ends of small groups.
+	Percentiles []WealthPercentile `json:"percentiles"`
+
+	// RealMeanNetWorth The group's average net worth, in dollars of `dollarYear`.
+	RealMeanNetWorth int64           `json:"realMeanNetWorth"`
+	Type             WealthGroupType `json:"type"`
+}
+
+// WealthGroupType defines model for WealthGroupType.
+type WealthGroupType string
+
+// WealthHistory defines model for WealthHistory.
+type WealthHistory struct {
+	// DollarYear The year whose dollars the real values are in; null when there are no surveys.
+	DollarYear *int        `json:"dollarYear"`
+	Group      WealthGroup `json:"group"`
+
+	// Surveys Oldest first.
+	Surveys []WealthSurveyFigures `json:"surveys"`
+}
+
+// WealthPercentile defines model for WealthPercentile.
+type WealthPercentile struct {
+	// NetWorth In dollars of the survey year. Can be negative.
+	NetWorth   int64 `json:"netWorth"`
+	Percentile int   `json:"percentile"`
+
+	// RealNetWorth In dollars of `dollarYear`. Can be negative.
+	RealNetWorth int64 `json:"realNetWorth"`
+}
+
+// WealthPercentiles defines model for WealthPercentiles.
+type WealthPercentiles struct {
+	// DollarYear The year whose dollars the real values are in; null when there are no surveys.
+	DollarYear *int `json:"dollarYear"`
+
+	// Groups The groups in display order.
+	Groups []WealthGroupPercentiles `json:"groups"`
+
+	// SurveyYear The survey returned; null when there are no surveys.
+	SurveyYear *int `json:"surveyYear"`
+
+	// SurveyYears Every survey available, oldest first.
+	SurveyYears []int `json:"surveyYears"`
+}
+
+// WealthRank defines model for WealthRank.
+type WealthRank struct {
+	Group WealthGroup `json:"group"`
+
+	// Next The next percentile up; null when the highest available one is reached, or when there are no surveys.
+	Next *WealthPercentile `json:"next"`
+
+	// Percentile The highest available percentile whose net worth the given one reaches. Null when it is below the lowest available percentile, which `next` then gives, or when there are no surveys.
+	Percentile *int `json:"percentile"`
+
+	// SurveyYear The survey compared with; null when there are none.
+	SurveyYear *int `json:"surveyYear"`
+}
+
+// WealthRankRequest defines model for WealthRankRequest.
+type WealthRankRequest struct {
+	// Group The age range or occupation to compare with. Defaults to all households.
+	Group *WealthGroupId `json:"group,omitempty"`
+
+	// NetWorth The net worth to place, in dollars. Can be negative. It is not adjusted for inflation since the survey.
+	NetWorth float64 `json:"netWorth"`
+}
+
+// WealthSurveyFigures defines model for WealthSurveyFigures.
+type WealthSurveyFigures struct {
+	// Families How many families of the group were surveyed.
+	Families int `json:"families"`
+
+	// Households How many United States households they represent.
+	Households int64 `json:"households"`
+
+	// MeanNetWorth The group's average net worth, in dollars of the survey year.
+	MeanNetWorth int64 `json:"meanNetWorth"`
+
+	// Percentiles Lowest first. A percentile with too few surveyed families to be reliable is left out, mostly at the ends of small groups.
+	Percentiles []WealthPercentile `json:"percentiles"`
+
+	// RealMeanNetWorth The group's average net worth, in dollars of `dollarYear`.
+	RealMeanNetWorth int64 `json:"realMeanNetWorth"`
+	SurveyYear       int   `json:"surveyYear"`
+}
+
 // ExpandFunds defines model for ExpandFunds.
 type ExpandFunds = bool
 
@@ -2605,6 +2803,21 @@ type DescribeStrategyParams struct {
 	CloneUrl string `form:"cloneUrl" json:"cloneUrl"`
 }
 
+// GetWealthHistoryParams defines parameters for GetWealthHistory.
+type GetWealthHistoryParams struct {
+	// Group The group to return. An unknown group is a 404.
+	Group *WealthGroupId `form:"group,omitempty" json:"group,omitempty"`
+
+	// Percentiles Comma-separated percentiles to return, each from 1 to 99.
+	Percentiles *string `form:"percentiles,omitempty" json:"percentiles,omitempty"`
+}
+
+// GetWealthPercentilesParams defines parameters for GetWealthPercentiles.
+type GetWealthPercentilesParams struct {
+	// SurveyYear A year from `surveyYears`. Defaults to the latest survey.
+	SurveyYear *int `form:"surveyYear,omitempty" json:"surveyYear,omitempty"`
+}
+
 // RegisterDeviceJSONRequestBody defines body for RegisterDevice for application/json ContentType.
 type RegisterDeviceJSONRequestBody = DeviceRegistration
 
@@ -2637,3 +2850,6 @@ type GetPricesJSONRequestBody = SecurityPricesRequest
 
 // GetStyleJSONRequestBody defines body for GetStyle for application/json ContentType.
 type GetStyleJSONRequestBody = StyleRequest
+
+// RankWealthJSONRequestBody defines body for RankWealth for application/json ContentType.
+type RankWealthJSONRequestBody = WealthRankRequest

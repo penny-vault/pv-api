@@ -34,6 +34,8 @@ tags:
     description: Market hours, and calendar-year total returns of asset classes and their parts
   - name: Indicators
     description: Economic indicators, such as consumer price indexes and their inflation
+  - name: Wealth
+    description: Net worth percentiles of United States households
 
 paths:
   /portfolios:
@@ -2004,6 +2006,134 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /wealth/percentiles:
+    get:
+      tags: [Wealth]
+      operationId: getWealthPercentiles
+      summary: Household net worth percentiles from one survey
+      description: >
+        Returns the net worth percentiles of every group in one Survey of
+        Consumer Finances, which the Federal Reserve runs every three years.
+        When pv-data has no surveys, the years are null and the lists are
+        empty.
+      parameters:
+        - name: surveyYear
+          in: query
+          required: false
+          description: A year from `surveyYears`. Defaults to the latest survey.
+          schema:
+            type: integer
+            example: 2025
+      responses:
+        '200':
+          description: The survey's percentiles by group.
+          headers:
+            Cache-Control:
+              description: "`private, max-age=N`: seconds until the figures may change."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WealthPercentiles'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /wealth/history:
+    get:
+      tags: [Wealth]
+      operationId: getWealthHistory
+      summary: One group's net worth percentiles in every survey
+      parameters:
+        - name: group
+          in: query
+          required: false
+          description: The group to return. An unknown group is a 404.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/WealthGroupId'
+            default: all
+        - name: percentiles
+          in: query
+          required: false
+          description: Comma-separated percentiles to return, each from 1 to 99.
+          schema:
+            type: string
+            default: 10,25,50,75,90
+      responses:
+        '200':
+          description: The group's percentiles, one entry per survey.
+          headers:
+            Cache-Control:
+              description: "`private, max-age=N`: seconds until the figures may change."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WealthHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          description: No pv-data database is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /wealth/rank:
+    post:
+      tags: [Wealth]
+      operationId: rankWealth
+      summary: Where a net worth falls within an age range or profession
+      description: >
+        Compares a net worth with the households of one group in the latest
+        survey. The survey does not combine age and occupation, so a request
+        names one group. Nothing in the request is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WealthRankRequest'
+      responses:
+        '200':
+          description: The percentile the net worth reaches.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WealthRank'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -4271,6 +4401,189 @@ components:
               description: The observations in the requested range, oldest first. Missing months are left out.
               items:
                 $ref: '#/components/schemas/IndicatorObservation'
+
+    WealthGroupId:
+      type: string
+      enum:
+        - all
+        - age-under-35
+        - age-35-44
+        - age-45-54
+        - age-55-64
+        - age-65-74
+        - age-75-and-over
+        - occupation-managerial-professional
+        - occupation-technical-sales-services
+        - occupation-other
+        - occupation-not-working
+      x-enum-varnames:
+        - WealthGroupAll
+        - WealthGroupAgeUnder35
+        - WealthGroupAge35To44
+        - WealthGroupAge45To54
+        - WealthGroupAge55To64
+        - WealthGroupAge65To74
+        - WealthGroupAge75AndOver
+        - WealthGroupOccupationManagerialProfessional
+        - WealthGroupOccupationTechnicalSalesServices
+        - WealthGroupOccupationOther
+        - WealthGroupOccupationNotWorking
+      description: >
+        A group of households: all of them, an age range, or an occupation.
+        Both go by the survey's reference person.
+
+    WealthGroupType:
+      type: string
+      enum: [all, age, occupation]
+      x-enum-varnames: [WealthGroupTypeAll, WealthGroupTypeAge, WealthGroupTypeOccupation]
+
+    WealthGroup:
+      type: object
+      required: [id, type, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/WealthGroupId'
+        type:
+          $ref: '#/components/schemas/WealthGroupType'
+        name:
+          type: string
+          example: Managerial or professional
+
+    WealthPercentile:
+      type: object
+      required: [percentile, netWorth, realNetWorth]
+      properties:
+        percentile:
+          type: integer
+          minimum: 1
+          maximum: 99
+        netWorth:
+          type: integer
+          format: int64
+          description: In dollars of the survey year. Can be negative.
+        realNetWorth:
+          type: integer
+          format: int64
+          description: In dollars of `dollarYear`. Can be negative.
+
+    WealthGroupPercentiles:
+      allOf:
+        - $ref: '#/components/schemas/WealthGroup'
+        - $ref: '#/components/schemas/WealthFigures'
+
+    WealthFigures:
+      type: object
+      required: [families, households, meanNetWorth, realMeanNetWorth, percentiles]
+      properties:
+        families:
+          type: integer
+          description: How many families of the group were surveyed.
+        households:
+          type: integer
+          format: int64
+          description: How many United States households they represent.
+        meanNetWorth:
+          type: integer
+          format: int64
+          description: The group's average net worth, in dollars of the survey year.
+        realMeanNetWorth:
+          type: integer
+          format: int64
+          description: The group's average net worth, in dollars of `dollarYear`.
+        percentiles:
+          type: array
+          description: >
+            Lowest first. A percentile with too few surveyed families to be
+            reliable is left out, mostly at the ends of small groups.
+          items:
+            $ref: '#/components/schemas/WealthPercentile'
+
+    WealthPercentiles:
+      type: object
+      required: [surveyYear, dollarYear, surveyYears, groups]
+      properties:
+        surveyYear:
+          type: integer
+          nullable: true
+          description: The survey returned; null when there are no surveys.
+        dollarYear:
+          type: integer
+          nullable: true
+          description: The year whose dollars the real values are in; null when there are no surveys.
+        surveyYears:
+          type: array
+          description: Every survey available, oldest first.
+          items:
+            type: integer
+        groups:
+          type: array
+          description: The groups in display order.
+          items:
+            $ref: '#/components/schemas/WealthGroupPercentiles'
+
+    WealthSurveyFigures:
+      allOf:
+        - type: object
+          required: [surveyYear]
+          properties:
+            surveyYear:
+              type: integer
+        - $ref: '#/components/schemas/WealthFigures'
+
+    WealthHistory:
+      type: object
+      required: [group, dollarYear, surveys]
+      properties:
+        group:
+          $ref: '#/components/schemas/WealthGroup'
+        dollarYear:
+          type: integer
+          nullable: true
+          description: The year whose dollars the real values are in; null when there are no surveys.
+        surveys:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: '#/components/schemas/WealthSurveyFigures'
+
+    WealthRankRequest:
+      type: object
+      required: [netWorth]
+      properties:
+        netWorth:
+          type: number
+          format: double
+          description: The net worth to place, in dollars. Can be negative. It is not adjusted for inflation since the survey.
+          example: 250000
+        group:
+          allOf:
+            - $ref: '#/components/schemas/WealthGroupId'
+          default: all
+          description: The age range or occupation to compare with. Defaults to all households.
+
+    WealthRank:
+      type: object
+      required: [group, surveyYear, percentile, next]
+      properties:
+        group:
+          $ref: '#/components/schemas/WealthGroup'
+        surveyYear:
+          type: integer
+          nullable: true
+          description: The survey compared with; null when there are none.
+        percentile:
+          type: integer
+          nullable: true
+          description: >
+            The highest available percentile whose net worth the given one
+            reaches. Null when it is below the lowest available percentile,
+            which `next` then gives, or when there are no surveys.
+          example: 62
+        next:
+          allOf:
+            - $ref: '#/components/schemas/WealthPercentile'
+          nullable: true
+          description: The next percentile up; null when the highest available one is reached, or when there are no surveys.
 
     AlertFrequency:
       type: string
